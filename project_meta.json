@@ -1,0 +1,80 @@
+{
+  "version": "1.0.0",
+  "brandName": "Vardlo",
+  "legacyName": "Serverwacht",
+  "repoSlug": "vardlo",
+  "repoUrl": "https://github.com/hehljo/vardlo",
+  "publisher": {
+    "name": "lupfa",
+    "url": "https://lupfa.de/"
+  },
+  "serviceName": "serverwacht.service",
+  "selectedLogoRoute": "WARD",
+  "defaultLocale": "de-DE",
+  "locales": ["de-DE", "en-US"],
+  "productNames": {
+    "de-DE": "Vardlo – Deine IT-Zentrale",
+    "en-US": "Vardlo – Personal Infrastructure Hub"
+  },
+  "taglines": {
+    "de-DE": "Deine Systeme. Deine Kontrolle.",
+    "en-US": "Your systems. Your control."
+  },
+  "descriptions": {
+    "de-DE": "Deine Infrastruktur und Werkzeuge an einem Ort.",
+    "en-US": "Your infrastructure and tools in one place."
+  },
+  "storageKeys": {
+    "theme": "vardlo.theme.v1",
+    "layout": "vardlo.layout.v1",
+    "layoutLegacy": "serverwacht.layout.v1",
+    "cards": "vardlo.cards.v1",
+    "cardsLegacy": "serverwacht.cards.v1"
+  },
+  "theme": {
+    "name": "Midnight Teal",
+    "light": {
+      "background": "#F2F6F7",
+      "surface": "#FFFFFF",
+      "surfaceAlt": "#F2F9F8",
+      "textPrimary": "#172B36",
+      "textSecondary": "#526675",
+      "border": "#D9E3E7",
+      "interactiveBorder": "#526675",
+      "brand": "#0B7A6B",
+      "onBrand": "#FFFFFF",
+      "focus": "#0B7A6B",
+      "success": "#176B45",
+      "warning": "#8A4B08",
+      "error": "#AB263A",
+      "info": "#235DA8"
+    },
+    "dark": {
+      "background": "#101923",
+      "surface": "#192632",
+      "surfaceAlt": "#0F2530",
+      "textPrimary": "#F2F9F8",
+      "textSecondary": "#A9BBC8",
+      "border": "#415464",
+      "interactiveBorder": "#A9BBC8",
+      "brand": "#69D9C5",
+      "onBrand": "#101923",
+      "focus": "#69D9C5",
+      "success": "#86E0AB",
+      "warning": "#FFD08A",
+      "error": "#FF9BA7",
+      "info": "#9CC6FF"
+    }
+  },
+  "pwa": {
+    "startUrl": "/",
+    "scope": "/",
+    "display": "standalone",
+    "backgroundColor": "#101923",
+    "themeColor": "#0F2530"
+  },
+  "externalSources": {
+    "codexReset": "https://codex-reset.com/",
+    "claudeReset": "https://claude-resets.com/"
+  }
+}

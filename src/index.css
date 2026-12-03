@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@custom-variant dark {
+  &:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *, [data-theme="light"], [data-theme="light"] *)) {
+      @slot;
+    }
+  }
+}
+
+/* Midnight Teal Design System — Quelle: Vardlo_Marketing_Kit_v1.0.0/04-design-system/tokens.css */
+:root {
+  color-scheme: light;
+  --space-0: 0px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --radius-small: 6px;
+  --radius-medium: 10px;
+  --radius-large: 16px;
+  --radius-pill: 999px;
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono-stack: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --touch-min: 44px;
+
+  --background: #F2F6F7;
+  --surface: #FFFFFF;
+  --surface-alt: #F2F9F8;
+  --text-primary: #172B36;
+  --text-secondary: #526675;
+  --border: #D9E3E7;
+  --interactive-border: #526675;
+  --brand: #0B7A6B;
+  --on-brand: #FFFFFF;
+  --focus: #0B7A6B;
+  --success: #176B45;
+  --warning: #8A4B08;
+  --error: #AB263A;
+  --info: #235DA8;
+  --logo-ink: #0F2530;
+
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --secondary: var(--surface-alt);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-alt);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--surface-alt);
+  --accent-foreground: var(--text-primary);
+  --destructive: var(--error);
+  --destructive-foreground: var(--on-brand);
+  --input: var(--interactive-border);
+  --ring: var(--focus);
+  --radius: var(--radius-medium);
+}
+
+/* Zwei Bloecke, absichtlich: die Media-Query greift ohne jedes Skript
+   (die CSP verbietet Inline-Skripte), die Klasse bleibt fuer eine
+   Handumschaltung zwischen Hell, Dunkel und System. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: #101923;
+    --surface: #192632;
+    --surface-alt: #0F2530;
+    --text-primary: #F2F9F8;
+    --text-secondary: #A9BBC8;
+    --border: #415464;
+    --interactive-border: #A9BBC8;
+    --brand: #69D9C5;
+    --on-brand: #101923;
+    --focus: #69D9C5;
+    --success: #86E0AB;
+    --warning: #FFD08A;
+    --error: #FF9BA7;
+    --info: #9CC6FF;
+    --logo-ink: #F2F9F8;
+  }
+}
+
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #101923;
+  --surface: #192632;
+  --surface-alt: #0F2530;
+  --text-primary: #F2F9F8;
+  --text-secondary: #A9BBC8;
+  --border: #415464;
+  --interactive-border: #A9BBC8;
+  --brand: #69D9C5;
+  --on-brand: #101923;
+  --focus: #69D9C5;
+  --success: #86E0AB;
+  --warning: #FFD08A;
+  --error: #FF9BA7;
+  --info: #9CC6FF;
+  --logo-ink: #F2F9F8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono-stack);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-surface-alt: var(--surface-alt);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-interactive-border: var(--interactive-border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-lg: var(--radius-large);
+  --radius-md: var(--radius-medium);
+  --radius-sm: var(--radius-small);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-ui);
+  }
+}
+
+/* Als PWA laeuft die Seite unter Notch/Dynamic Island durch: ohne das
+   Polster steht die Kopfzeile hinter der Insel. Im Browser sind die
+   Werte 0, die Klassen kosten dort also nichts. Die Seitenpolster
+   greifen im Querformat, wo die Insel links oder rechts hereinragt. */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Die feste Fussleiste liegt ausserhalb des body-Flusses, das Polster
+   am body greift dort nicht. Addiert wird auf das vorhandene p-3,
+   sonst verliert der Knopf seinen Innenabstand. */
+.safe-bottom {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}

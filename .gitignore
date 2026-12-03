@@ -1,0 +1,43 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Zugangsdaten (bcrypt-Hash, Session-Secret) — nie ins Repo
+.data/
+
+# Echte Umgebungswerte (DiskStation-Host/User) — nie ins Repo, .env.example ist die Vorlage
+.env
+
+# Python-Bytecode & Test-Caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Große Marketing-Archive bleiben lokal unter docs/
+docs/*.zip
+
+# Interne Entwicklungs-, Übergabe- und Agenten-Notizen bleiben lokal
+AGENTS.md
+HANDOVER.md
+MASTER_ROADMAP.md

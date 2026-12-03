@@ -1,0 +1,21 @@
+[Unit]
+Description=Vardlo — Deine IT-Zentrale (systemd-Dienst)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/vps-dashboard
+EnvironmentFile=/root/vps-dashboard/.env
+ExecStart=/root/.nvm/versions/node/v24.10.0/bin/node server/index.mjs
+Restart=always
+RestartSec=5
+# Bewusst KEIN MemoryMax: am 25.08.2026 wurden Scan-Timeouts der
+# Condriano-Bots faelschlich dem Code zugeschrieben — Ursache war ein zu
+# enges MemoryMax=256M. Wer hier ein Limit setzt, misst spaeter das
+# Limit statt des Programms.
+StandardOutput=append:/var/log/serverwacht.log
+StandardError=append:/var/log/serverwacht.log
+
+[Install]
+WantedBy=multi-user.target

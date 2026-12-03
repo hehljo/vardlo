@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- viewport-fit=cover + die safe-area-Regeln unten: ohne die klebt
+         die untere Leiste am iPhone unter dem Home-Indikator. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="__BRAND_NAME__" />
+    <meta name="theme-color" content="__THEME_LIGHT_BG__" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="__THEME_DARK_BG__" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="__THEME_DARK_BG__" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>__PRODUCT_TITLE__</title>
+    <style>
+      /* Dunkelmodus folgt dem Gerät. Ohne die Klasse am <html> greifen
+         die .dark-Tokens nicht — Tailwind v4 schaltet nicht von selbst. */
+      body { padding-bottom: env(safe-area-inset-bottom); }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
