@@ -1,5 +1,7 @@
 # Vardlo
 
+**English** · [Deutsch](README.de.md)
+
 ![Vardlo](src/assets/brand/horizontal-light.svg)
 
 ![Node.js](https://img.shields.io/badge/Node.js-24%2B-339933?logo=nodedotjs&logoColor=white)
@@ -12,154 +14,154 @@
 ![PWA](https://img.shields.io/badge/Mobile-PWA_ready-0B7A6B)
 ![License](https://img.shields.io/badge/License-MIT-0B7A6B)
 
-**Vardlo – Deine IT-Zentrale. Deine Systeme. Deine Kontrolle.**
+**Vardlo – Personal Infrastructure Hub. Your systems. Your control.**
 
-Schlankes, ressourcenarmes Kontroll- und Wartungs-Dashboard für VPS, Synology DiskStation, Proxmox VE, Linux-, Raspberry-Pi-, macOS- und Windows-Endpunkte, Wake-on-LAN, Multi-Account-KI-Profile und eigene Code-Snippets — abgesichert im Tailnet, mobil bedienbar und als iOS-PWA installierbar.
-
----
-
-## Warum es Vardlo gibt
-
-Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: Entweder fressen sie selbst dauerhaft Ressourcen durch Dauer-Polling und Zeitreihendatenbanken, oder sie zeigen nur Diagramme ohne direkte Eingriffsmöglichkeit.
-
-**Vardlo setzt bewusst auf reine Live-Werte ohne Dauer-Polling** und löst konkrete Praxisprobleme:
-- **Reale Swap- & Speicher-Bilanz:** Ordnet Prozesse, Docker-Container, tmux-Sessions, MCP-Server und Dev-Server sauber zu, statt versteckte Speicherfresser im Swap zu übersehen.
-- **Eingreifen statt nur zuschauen:** Prozesse beenden, Docker-Container stoppen/starten (nie löschen), `journald` kürzen, Proxmox-Gäste steuern und LAN-Rechner via DiskStation aufwecken.
-- **Nachmessen statt raten:** Jede Bereinigungs- und Weckaktion misst das echte Ergebnis nach und protokolliert es im Aktionsverlauf.
+Lightweight, low-overhead control and maintenance dashboard for VPS hosts, Synology DiskStation NAS, Proxmox VE, Linux, Raspberry Pi, macOS, and Windows endpoints, Wake-on-LAN, multi-account AI CLI profiles, and reusable code snippets — secured inside your Tailnet, mobile-friendly, and installable as an iOS PWA.
 
 ---
 
-## Funktionsumfang
+## Why Vardlo Exists
 
-| Bereich | Funktionen |
+Traditional monitoring stacks often fail homelab and VPS setups in two ways: they either burn resources through constant background polling and time-series databases, or they only show charts without letting you act directly.
+
+**Vardlo relies strictly on on-demand live measurements without background polling** and solves practical day-to-day issues:
+- **Accurate memory & swap accounting:** Attributes RAM and swap across processes, Docker containers, tmux sessions, MCP servers, and dev servers instead of hiding swap hogs.
+- **Act instead of just watching:** Stop processes, start/stop Docker containers (never delete), vacuum `journald`, manage Proxmox guests, and wake LAN hosts via DiskStation.
+- **Verify instead of guessing:** Every cleanup and wake action re-measures the real outcome and logs it in the action history.
+
+---
+
+## Features
+
+| Area | Capabilities |
 |---|---|
-| **VPS & DiskStation** | Live-RAM, Swap, CPU-Last inkl. echtem `ioWaitPct`, lokale Blockgeräte/Volumes (`df -PB1 -l`), Prozess- & Container-Verwaltung, Dateibrowser (`du`-Baum) |
-| **Universelle Endpunkte** | Agentenlose Tailscale-SSH-Module für **Linux, Raspberry Pi** (inkl. Temperatur, `vcgencmd get_throttled`, `systemd`-Status), **macOS** und **Windows** |
-| **Befunde (Findings)** | Harte, fehlalarmarme Schwellenwerte für Dauerläufer, `journald`-Größe, Cache-Ordner, alte Dev-Server, MCP-Doppelungen, Swap-Bilanz & volle Volumes |
-| **Proxmox VE *(optionales Modul)*** | Gebündelter SSH-Abruf (`pvesh get /cluster/resources`) auf Abruf — Node-Status, Storages, LXC/QEMU-Übersicht inkl. Start, Neustart & Herunterfahren mit Bestätigung |
-| **KI-Konten-Hub *(optionales Modul)*** | Einheitliche Übersicht & Profil-Verwaltung für **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)** und **Codex CLI (`codex-p`)** inkl. 5h-/7d-Quotas, Device-Auth/OAuth, laufenden Sessions, direktem Herdr-Tab-Start, Ausblenden deaktivierter Konten sowie gecachten globalen Reset-Prognosen & Timelines (`codex-reset.com` / `claude-resets.com`) |
-| **Wake-on-LAN** | Magic Packets über die DiskStation ins Heim-LAN senden + anschließender TCP-Port-Check (`3389`, `445`, `135`) mit Live-Warteanzeige |
-| **Flexibles Dashboard** | Kachel-Reihenfolge, Breite (`Halb` / `Voll`) & Ausblenden per Drag & Drop oder Touch-Pfeilen (`↑` / `↓`), geräteübergreifend gespeichert |
-| **Zuklappbare Detail-Cards** | Alle Detail-Karten (`Laufende Sessions`, `Befunde`, `Node`, `Speicher`, `Verlauf`, Konten, VMs) merken ihren Offen-/Zu-Status |
-| **Snippet-Manager** | Eigene Befehle & Prompts mit Titel und Code im Header verwalten — suchen, 1-Klick-kopieren, umbenennen, bearbeiten & löschen (inkl. Auto-Seed für [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md)) |
-| **Hilfe & Setup-Guide** | Strukturierter Hilfe-Dialog (`?` im Header) zu Multi-Account, Anmeldung/Passwort-Reset, Endpunkten/Proxmox & Layout/PWA mit direktem Sprung zum Multi-Account-Prompt in den Snippets |
+| **VPS & DiskStation** | Live RAM, swap, CPU load including real `ioWaitPct`, local block devices/volumes (`df -PB1 -l`), process & container controls, disk browser (`du` tree) |
+| **Universal Endpoints** | Agentless Tailscale SSH modules for **Linux, Raspberry Pi** (including temperature, `vcgencmd get_throttled`, failed `systemd` units), **macOS**, and **Windows** |
+| **Findings Engine** | Strict, low-noise thresholds for long-running processes, `journald` size, cache directories, stale dev servers, duplicate MCP servers, swap balance, and full volumes |
+| **Proxmox VE *(optional module)*** | Batched on-demand SSH fetch (`pvesh get /cluster/resources`) — node status, storage usage, and LXC/QEMU overview with confirmed start, reboot, and shutdown |
+| **AI Accounts Hub *(optional module)*** | Unified overview & profile management for **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)**, and **Codex CLI (`codex-p`)** including 5h/7d quotas, device-auth/OAuth, active sessions, direct Herdr tab launch, hiding disabled accounts, and cached global reset forecasts & timelines (`codex-reset.com` / `claude-resets.com`) |
+| **Wake-on-LAN** | Sends magic packets via DiskStation into the local LAN followed by TCP port checks (`3389`, `445`, `135`) with live wait feedback |
+| **Flexible Dashboard** | Drag-and-drop or touch-arrow (`↑` / `↓`) tile reordering, `Half` / `Full` width toggle, and visibility controls synced across devices |
+| **Collapsible Detail Cards** | All detail cards (`Running Sessions`, `Findings`, `Node`, `Storage`, `History`, accounts, VMs) persist their open/collapsed state |
+| **Snippet Manager** | Manage commands and prompts with title and code from the header — search, 1-click copy, rename, edit & delete (including auto-seed from [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md)) |
+| **Help & Setup Guide** | Structured help dialog (`?` in header) covering multi-account setup, auth/password reset, endpoints/Proxmox, and layout/PWA with a direct jump to the setup prompt in Snippets |
 
 ---
 
-## Architektur
+## Architecture
 
-| Pfad | Aufgabe |
+| Path | Purpose |
 |---|---|
-| [`server/index.mjs`](server/index.mjs) | Express-5-Server, Tailscale-Proxy-/Session-Auth, Caching (`cached`/`refresh`), Aktionsjournal (`.data/aktionen.json`) & API |
-| [`server/collect.mjs`](server/collect.mjs) | VPS-Metriken (`/proc`, cgroup v2, Docker, tmux, `readVolumes`, Live-`readCpu` mit `ioWaitPct`) |
-| [`server/collect-ds.mjs`](server/collect-ds.mjs) | Gebündelter SSH-Abruf für Synology DiskStation (cgroup v1, Prozesse, Docker, Volumes) |
-| [`server/endpoints.mjs`](server/endpoints.mjs) | Universelle Endpunkt-Registry (`.data/endpoints.json`) & Tailscale-Peer-Erkennung |
-| [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentenlose SSH-Collectoren für Linux, Raspberry Pi, macOS und Windows |
-| [`server/findings.mjs`](server/findings.mjs) | Befund-Engine mit klaren Schwellenwerten und `journald`-Kürzung |
-| [`server/proxmox.mjs`](server/proxmox.mjs) | Optionales Proxmox-Modul (`pvesh` über SSH, `pct`/`qm`-Steuerung, `.data/proxmox.json`) |
-| [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN über DiskStation (Python-UDP-Broadcast + TCP-Port-Probe) |
-| [`server/layout.mjs`](server/layout.mjs) | Persistente Kachel-Anordnung & Detail-Card-Zustände (`.data/layout.json`) |
-| [`server/snippets.mjs`](server/snippets.mjs) | Persistenter Snippet-Manager (`.data/snippets.json`) |
-| [`server/ai-accounts.mjs`](server/ai-accounts.mjs) | Brücke zur Python-Profil- & Usage-Engine sowie gebündelter Abruf der Reset-Tracker |
-| [`server/codex-reset.mjs`](server/codex-reset.mjs), [`server/claude-reset.mjs`](server/claude-reset.mjs), [`server/external-reset-cache.mjs`](server/external-reset-cache.mjs) | Serverseitig gecachte Reset-Tracker (`codex-reset.com` / `claude-resets.com`) mit URL-Prüfung |
-| [`server/auth-config.mjs`](server/auth-config.mjs), [`server/reset-password.mjs`](server/reset-password.mjs) | Atomare `0600`-Zugangsverwaltung & SSH-Passwort-Reset-CLI (`npm run reset-password`) |
-| [`ai-accounts/`](ai-accounts/) | Isolierte Wrapper (`codex-p`, `claude-p`), `ai-usage`, OAuth-/Device-Auth-Helfer & Sabotage-Gate-Tests |
-| [`src/`](src/) | React-19-, TypeScript-, Vite- & Tailwind-v4-Frontend (`dist/`, Midnight-Teal-Theme & WARD-Logo) |
-| [`project_meta.json`](project_meta.json) | Zentrale Marken-, Theme- und PWA-Metadaten (Single Source of Truth) |
+| [`server/index.mjs`](server/index.mjs) | Express 5 server, Tailscale proxy & session auth, in-memory cache (`cached`/`refresh`), action log (`.data/aktionen.json`), and API routes |
+| [`server/collect.mjs`](server/collect.mjs) | VPS metrics (`/proc`, cgroup v2, Docker, tmux, `readVolumes`, live `readCpu` with `ioWaitPct`) |
+| [`server/collect-ds.mjs`](server/collect-ds.mjs) | Single-shot SSH collector for Synology DiskStation (cgroup v1, processes, Docker, volumes) |
+| [`server/endpoints.mjs`](server/endpoints.mjs) | Universal endpoint registry (`.data/endpoints.json`) & Tailscale peer discovery |
+| [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentless SSH collectors for Linux, Raspberry Pi, macOS, and Windows |
+| [`server/findings.mjs`](server/findings.mjs) | Findings engine with strict thresholds and `journald` vacuuming |
+| [`server/proxmox.mjs`](server/proxmox.mjs) | Optional Proxmox module (`pvesh` over SSH, `pct`/`qm` control, `.data/proxmox.json`) |
+| [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN via DiskStation (Python UDP broadcast + TCP port probe) |
+| [`server/layout.mjs`](server/layout.mjs) | Persistent tile layout & detail card states (`.data/layout.json`) |
+| [`server/snippets.mjs`](server/snippets.mjs) | Persistent snippet manager (`.data/snippets.json`) |
+| [`server/ai-accounts.mjs`](server/ai-accounts.mjs) | Bridge to Python profile/usage engine and parallel reset-tracker fetch |
+| [`server/codex-reset.mjs`](server/codex-reset.mjs), [`server/claude-reset.mjs`](server/claude-reset.mjs), [`server/external-reset-cache.mjs`](server/external-reset-cache.mjs) | Server-side cached reset trackers (`codex-reset.com` / `claude-resets.com`) with URL validation |
+| [`server/auth-config.mjs`](server/auth-config.mjs), [`server/reset-password.mjs`](server/reset-password.mjs) | Atomic `0600` auth config helper & SSH password reset CLI (`npm run reset-password`) |
+| [`ai-accounts/`](ai-accounts/) | Isolated CLI wrappers (`codex-p`, `claude-p`), `ai-usage`, OAuth/device-auth helpers, and sabotage gate tests |
+| [`src/`](src/) | React 19, TypeScript, Vite, and Tailwind v4 frontend (`dist/`, Midnight Teal theme & WARD logo) |
+| [`project_meta.json`](project_meta.json) | Central brand, theme, and PWA metadata (Single Source of Truth) |
 
 ---
 
-## Schnellstart & Einrichtung
+## Quick Start & Setup
 
-### 1. Abhängigkeiten & Konfiguration
+### 1. Dependencies & Configuration
 
 ```bash
 npm install
 cp .env.example .env
 ```
 
-In `.env` (bleibt lokal, siehe `.gitignore`) die gewünschten Hosts eintragen:
+Configure your local hosts in `.env` (gitignored):
 
 ```dotenv
 DS_HOST=100.x.x.x
-DS_USER=dein-nas-user
+DS_USER=your-nas-user
 PORT=8899
 
-# Optional: Proxmox-Modul
+# Optional: Proxmox module
 PROXMOX_HOST=100.x.x.x
 PROXMOX_USER=root
 
-# Optional: Wake-on-LAN Ziele (id|Name|MAC|IP|Ports)
+# Optional: Wake-on-LAN targets (id|Name|MAC|IP|Ports)
 # WOL_TARGETS=gaming-pc|Gaming-PC|00:11:22:33:44:55|192.168.1.100|3389/445/135
 ```
 
-Optionale Härtungs-Schalter für `.env`:
-- `ENABLE_AI_ACCOUNTS=false` — schaltet das KI-Konten-Addon hart ab
-- `ENABLE_PROXMOX=false` — schaltet das Proxmox-Modul hart ab
-- `PROXMOX_ALLOW_ACTIONS=false` — erlaubt auf Proxmox nur Lesen (keine Start-/Stop-Aktionen)
+Optional hardening flags in `.env`:
+- `ENABLE_AI_ACCOUNTS=false` — hard-disables the AI Accounts add-on
+- `ENABLE_PROXMOX=false` — hard-disables the Proxmox module
+- `PROXMOX_ALLOW_ACTIONS=false` — puts Proxmox into read-only mode (disables start/stop/reboot)
 
-### 2. Frontend bauen & Dienst starten
+### 2. Build Frontend & Start Service
 
 ```bash
 npm run build
-bash install-service.sh          # richtet serverwacht.service (systemd, Restart=always; kompatibler Unit-Name) ein
+bash install-service.sh          # installs serverwacht.service (systemd, Restart=always; backward-compatible unit name)
 systemctl status serverwacht
 ```
 
-Für HTTPS (erforderlich für iOS-PWA und Clipboard-API über Tailscale):
+For HTTPS (required for iOS PWA install and Clipboard API over Tailscale):
 
 ```bash
 tailscale serve --bg --https=10003 http://127.0.0.1:8899
 ```
 
-Auf dem iPhone in Safari die HTTPS-Tailscale-URL öffnen → **Teilen** → **Zum Home-Bildschirm**.
+On iPhone, open your HTTPS Tailscale URL in Safari → **Share** → **Add to Home Screen**.
 
 ---
 
-## CLI-Profile & Multi-Account-Nutzung
+## CLI Profiles & Multi-Account Usage
 
-Unter [`ai-accounts/`](ai-accounts/) liegen die isolierten CLI-Wrapper und die gemeinsame Usage-Engine:
+[`ai-accounts/`](ai-accounts/) provides isolated CLI wrappers and a shared usage engine:
 
-- `codex-p <name>` → isoliertes `CODEX_HOME` mit erzwungenem `cli_auth_credentials_store = "file"` (ohne D-Bus-Keyring-Leak)
-- `claude-p <name>` → isoliertes `CLAUDE_CONFIG_DIR`
-- `ai-usage [status --json]` → dynamische Discovery aller Profile (inkl. `agy-p`), Live-Quotas, Empfehlung & `/proc`-Session-Zuordnung (auch über Herdr)
+- `codex-p <name>` → isolated `CODEX_HOME` enforcing `cli_auth_credentials_store = "file"` (avoids D-Bus keyring leaks)
+- `claude-p <name>` → isolated `CLAUDE_CONFIG_DIR`
+- `ai-usage [status --json]` → dynamic discovery of all profiles (including `agy-p`), live quotas, next-start recommendations, and `/proc` session matching (including Herdr)
 
-Für die Einrichtung auf einem neuen **Windows-, macOS- oder Linux-PC** liegt eine fertige KI-Arbeitsanweisung in [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md) (im Dashboard auch direkt über das `?`-Symbol im Header kopierbar).
-
----
-
-## Sicherheitskonzept
-
-- **Strikte Netzbindung:** Der Express-Server bindet ausschließlich an `127.0.0.1` und die Tailscale-IPv4-Adresse — niemals an `0.0.0.0`.
-- **Schutz in der Ausführung:** Geschützte Systemdienste und Container werden serverseitig abgelehnt, nicht nur in der UI ausgegraut; das Dashboard schützt seine eigene Prozesskette.
-- **Keine Secret-Leaks:** Credentials, Tokens und Hashes liegen ausschließlich mit Modus `0600` auf dem Host (`.env`, `.data/`, `~/.config/ai-accounts/`) und verlassen nie das Backend Richtung Browser-Response oder Aktionsprotokoll.
-- **Sichere SSH-Parameter:** Hostnamen, Benutzer, VMIDs (`^\d{1,7}$`), Aktionen und Karten-/Snippet-IDs werden serverseitig per Regex/Allowlist geprüft.
-- **Auth, Passwort-Reset & Rate-Limiting:** Tailscale-Proxy-Header werden nur akzeptiert, wenn die Anfrage über Loopback (`127.0.0.1` / `::1`) eintrifft; Login und Aktionen sind rate-limitiert. Ein vergessenes Passwort lässt sich per SSH über `npm run reset-password` (bzw. `node server/reset-password.mjs`) atomar mit Modus `0600` neu setzen, ohne bestehende `sessionSecret`-Sitzungen zu verwerfen.
+A ready-to-paste AI setup prompt for provisioning a new **Windows, macOS, or Linux** machine lives in [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md) (also accessible directly via **Snippets** or the `?` help dialog in the dashboard).
 
 ---
 
-## Qualitätssicherung & Gates
+## Security Model
+
+- **Strict network binding:** The Express server binds exclusively to `127.0.0.1` and the Tailscale IPv4 address — never `0.0.0.0`.
+- **Server-side execution guards:** Protected system services and containers are rejected on the server, not merely disabled in the UI; the dashboard protects its own process tree.
+- **No secret leaks:** Credentials, tokens, and password hashes stay on the host with `0600` permissions (`.env`, `.data/`, `~/.config/ai-accounts/`) and are never returned to browser responses or the action log.
+- **Validated SSH parameters:** Hostnames, usernames, VMIDs (`^\d{1,7}$`), actions, and card/snippet IDs are strictly validated against allowlists/regexes server-side.
+- **Auth, password reset & rate limiting:** Tailscale proxy headers are only trusted over loopback (`127.0.0.1` / `::1`); login and action routes are rate-limited. Forgotten passwords can be reset over SSH via `npm run reset-password` (`node server/reset-password.mjs`), writing atomically (`0600`) while preserving `sessionSecret`.
+
+---
+
+## Quality Assurance & Gates
 
 ```bash
 npm run lint                                        # Oxlint
-npm run build                                       # TypeScript + Vite Produktions-Build
-python3 ai-accounts/tests/test_ai_profiles_gate.py  # Gesund-Läufe + isolierte Sabotage-Tests
-node ai-accounts/tests/e2e_ui_check.mjs             # Playwright-E2E gegen laufenden Dienst
-/usr/local/bin/ruttla /root/vps-dashboard           # Statische Architektur- & Sicherheitsprüfung
+npm run build                                       # TypeScript + Vite production build
+python3 ai-accounts/tests/test_ai_profiles_gate.py  # Healthy runs + isolated sabotage tests
+node ai-accounts/tests/e2e_ui_check.mjs             # Playwright E2E against running service
+/usr/local/bin/ruttla /root/vps-dashboard           # Static architecture & security check
 ```
 
 ---
 
-## Gemessene System-Eigenheiten (aus dem Betrieb)
+## Measured System Quirks (From Production)
 
-Diese technischen Details sind direkt im Code kommentiert und durch Betriebsmessungen belegt:
-- **`docker ps` vs. cgroup v2:** `docker ps` liefert 12-stellige Short-IDs, cgroup-Pfade 64-stellige — daher wird über Präfix-Abgleich gematcht und Container-/Bot-PIDs werden aus der `/proc`-Zählung herausgerechnet, um Doppelzählung zu vermeiden.
-- **Prozess-Elternkette:** `PPID` wird über `/proc/<pid>/status` statt `/proc/<pid>/stat` gelesen (Prozessnamen in Klammern können Leerzeichen enthalten).
-- **Synology DiskStation (DSM):** cgroup v1 (keine Container-Swap-Zahlen), `/usr/local/bin/docker`, kein `sudo` im Batch-SSH, gebündelter Einzelaufruf reduziert Laufzeit unter IO-Last von ~25 s auf ~1–5 s.
-- **Caching:** `inflight`-Deduplizierung verhindert parallele SSH-Stürme auf derselben Messung; abgelaufene Cache-Werte (`stale`) werden sofort ausgeliefert und im Hintergrund erneuert.
+These implementation details are documented in the code and verified by live measurements:
+- **`docker ps` vs. cgroup v2:** `docker ps` outputs 12-character short IDs while cgroup paths contain 64-character IDs — matching uses prefix comparison and subtracts container/bot PIDs from `/proc` totals to avoid double counting.
+- **Process parent chains:** `PPID` is parsed from `/proc/<pid>/status` instead of `/proc/<pid>/stat` because process names in parentheses may contain spaces.
+- **Synology DiskStation (DSM):** cgroup v1 (no container swap counters), `/usr/local/bin/docker`, no `sudo` in batch SSH; combining measurements into a single SSH call cuts latency under I/O load from ~25 s down to ~1–5 s.
+- **Caching:** `inflight` deduplication prevents parallel SSH storms for the same metric; expired cache entries (`stale`) are served immediately and refreshed in the background.
 
 ---
 
-## Lizenz
+## License
 
-Dieses Projekt steht unter der [MIT-Lizenz](LICENSE) (`Copyright (c) 2026 lupfa`). Bereitgestellt „wie besehen“ ohne Gewährleistung — insbesondere bei Eingriffen in Prozesse, Container, Dienste oder Hosts per SSH erfolgt der Betrieb auf eigene Verantwortung.
+Licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 lupfa`). Provided "as is" without warranty — any process, container, service, or host actions executed via SSH are performed at your own risk.
