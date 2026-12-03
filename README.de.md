@@ -18,6 +18,8 @@
 
 Schlankes, ressourcenarmes Kontroll- und Wartungs-Dashboard für VPS, Synology DiskStation, Proxmox VE, Linux-, Raspberry-Pi-, macOS- und Windows-Endpunkte, Wake-on-LAN, Multi-Account-KI-Profile und eigene Code-Snippets — abgesichert im Tailnet, mobil bedienbar und als iOS-PWA installierbar.
 
+![Vardlo Übersicht](docs/VardloScreenshot.png)
+
 ---
 
 ## Warum es Vardlo gibt

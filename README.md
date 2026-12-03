@@ -18,6 +18,8 @@
 
 Lightweight, low-overhead control and maintenance dashboard for VPS hosts, Synology DiskStation NAS, Proxmox VE, Linux, Raspberry Pi, macOS, and Windows endpoints, Wake-on-LAN, multi-account AI CLI profiles, and reusable code snippets — secured inside your Tailnet, mobile-friendly, and installable as an iOS PWA.
 
+![Vardlo Overview](docs/VardloScreenshot.png)
+
 ---
 
 ## Why Vardlo Exists
