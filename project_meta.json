@@ -26,6 +26,7 @@
   },
   "storageKeys": {
     "theme": "vardlo.theme.v1",
+    "locale": "vardlo.locale.v1",
     "layout": "vardlo.layout.v1",
     "layoutLegacy": "serverwacht.layout.v1",
     "cards": "vardlo.cards.v1",

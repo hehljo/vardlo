@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { api, fmtMb, type EndpointConfig, type EndpointKind, type TailscalePeer } from "@/lib/api"
+import { useI18n, type TranslationKey } from "@/i18n/core"
 import { BRAND } from "@/lib/brand"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -11,13 +12,13 @@ import { AlertTriangle, Check, Copy, Cpu, Laptop, Loader2, Monitor, PlugZap, Ser
 
 type CustomKind = "linux" | "raspberry" | "macos" | "windows"
 
-const KIND_LABEL: Record<EndpointKind, string> = {
-  vps: "VPS (Lokal)",
-  diskstation: "DiskStation",
-  linux: "Linux-Host",
-  raspberry: "Raspberry Pi",
-  macos: "macOS",
-  windows: "Windows",
+const KIND_LABEL_KEY: Record<EndpointKind, TranslationKey> = {
+  vps: "endpoints.kindVpsLocal",
+  diskstation: "endpoints.kindDiskstation",
+  linux: "endpoints.kindLinux",
+  raspberry: "endpoints.kindRaspberry",
+  macos: "endpoints.kindMacos",
+  windows: "endpoints.kindWindows",
 }
 
 function guessKindFromOs(os: string): CustomKind {
@@ -42,6 +43,7 @@ export function EndpointSettingsDialog({
   onSaved: (ep: EndpointConfig) => void
   onDeleted?: (id: string) => void
 }) {
+  const { t, intlLocale } = useI18n()
   const isNew = !endpoint
   const isBuiltin = Boolean(endpoint?.builtin)
   const isLocal = endpoint?.transport === "local"
@@ -132,7 +134,7 @@ export function EndpointSettingsDialog({
         setRootDir(res.detectedRootDir)
       }
     } catch (ex) {
-      setTestResult({ ok: false, error: ex instanceof Error ? ex.message : "Test fehlgeschlagen" })
+      setTestResult({ ok: false, error: ex instanceof Error ? ex.message : t("endpoints.testFailed") })
     } finally {
       setTesting(false)
     }
@@ -197,7 +199,7 @@ export function EndpointSettingsDialog({
         onSaved(res.endpoint)
       }
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Speichern fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("common.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -211,7 +213,7 @@ export function EndpointSettingsDialog({
       await api.deleteEndpoint(endpoint.id)
       onDeleted?.(endpoint.id)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Entfernen fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("endpoints.removeFailed"))
     } finally {
       setBusy(false)
     }
@@ -228,26 +230,24 @@ export function EndpointSettingsDialog({
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isNew ? "Endpunkt hinzufügen" : `${endpoint.name} konfigurieren`}
+            {isNew ? t("endpoints.titleAdd") : t("endpoints.titleEdit", { name: endpoint.name })}
           </DialogTitle>
           <DialogDescription>
-            {isLocal
-              ? "Lokaler Host dieses Dashboards — Einstellungen für Anzeige, Dateipfad und Aktionen."
-              : "Agentenlose Abfrage über Tailscale-SSH auf Abruf — Gerätetyp, Name und Startpfad werden beim Test automatisch erkannt."}
+            {isLocal ? t("endpoints.descLocal") : t("endpoints.descRemote")}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
           {isNew && peersLoading && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Tailscale-Geräte werden gesucht …
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("endpoints.searchingPeers")}
             </div>
           )}
 
           {isNew && peersAvailable && desktopPeers.length > 0 && (
             <div className="space-y-1.5 rounded-lg border p-2.5">
               <div className="text-xs font-medium text-muted-foreground">
-                Aus Tailnet übernehmen
+                {t("endpoints.pickFromTailnet")}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {desktopPeers.slice(0, 14).map((p) => {
@@ -264,7 +264,7 @@ export function EndpointSettingsDialog({
                       <span className={cn("h-1.5 w-1.5 rounded-full", p.online ? "bg-success" : "bg-muted-foreground/50")} />
                       <span>{p.hostName}</span>
                       {p.os && <span className="opacity-65">({p.os})</span>}
-                      {alreadyAdded && <Badge variant="secondary" className="ml-0.5 px-1 py-0 text-[10px]">aktiv</Badge>}
+                      {alreadyAdded && <Badge variant="secondary" className="ml-0.5 px-1 py-0 text-[10px]">{t("endpoints.peerActive")}</Badge>}
                     </Button>
                   )
                 })}
@@ -275,25 +275,25 @@ export function EndpointSettingsDialog({
           {!isLocal && (
             <>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Host / Tailscale-IP</label>
+                <label className="text-xs font-medium text-muted-foreground">{t("endpoints.hostLabel")}</label>
                 <Input
                   value={host}
                   onChange={(e) => { setHost(e.target.value); setTestResult(null) }}
-                  placeholder="z.B. 100.64.0.10 oder homeserver"
+                  placeholder={t("endpoints.hostPlaceholder")}
                   required={enabled}
                 />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2 space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">SSH-Benutzer</label>
+                  <label className="text-xs font-medium text-muted-foreground">{t("endpoints.sshUserLabel")}</label>
                   <Input
                     value={user}
                     onChange={(e) => { setUser(e.target.value); setTestResult(null) }}
-                    placeholder="root"
+                    placeholder={"root"}
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">Port</label>
+                  <label className="text-xs font-medium text-muted-foreground">{t("endpoints.portLabel")}</label>
                   <Input
                     type="number"
                     min={1}
@@ -304,7 +304,7 @@ export function EndpointSettingsDialog({
                 </div>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Bei Tailscale SSH ist auf Linux/Pi meist <code className="font-mono">root</code> erlaubt; auf macOS/Windows den lokalen Benutzernamen verwenden.
+                {t("endpoints.sshUserHintPre")} <code className="font-mono">{"root"}</code> {t("endpoints.sshUserHintPost")}
               </p>
 
               <div className="space-y-2">
@@ -316,7 +316,7 @@ export function EndpointSettingsDialog({
                   onClick={runConnectionTest}
                 >
                   {testing ? <Loader2 className="animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
-                  {testing ? "Verbindung wird getestet & erkannt …" : "Verbindung testen"}
+                  {testing ? t("endpoints.testingConnection") : t("endpoints.testConnection")}
                 </Button>
                 {testResult && (
                   <div className={cn(
@@ -330,15 +330,20 @@ export function EndpointSettingsDialog({
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <div className="min-w-0">
                           <div className="font-medium">
-                            Verbunden{testResult.tookMs != null ? ` (${(testResult.tookMs / 1000).toFixed(1)} s)` : ""}
-                            {testResult.detectedKind ? ` · Erkannt: ${KIND_LABEL[testResult.detectedKind] || testResult.detectedKind}` : ""}
+                            {t("endpoints.connected")}
+                            {testResult.tookMs != null ? ` (${(testResult.tookMs / 1000).toFixed(1)} s)` : ""}
+                            {testResult.detectedKind
+                              ? t("endpoints.detected", { kind: t(KIND_LABEL_KEY[testResult.detectedKind]) || testResult.detectedKind })
+                              : ""}
                           </div>
                           <div className="mt-0.5 text-[11px] opacity-90">
                             {[
                               testResult.summary.hostname,
                               testResult.summary.model || testResult.summary.os,
-                              testResult.summary.cores ? `${testResult.summary.cores} Kerne` : "",
-                              testResult.summary.ramTotalMb ? `${fmtMb(testResult.summary.ramTotalMb)} RAM` : "",
+                              testResult.summary.cores ? t("common.cores", { count: testResult.summary.cores }) : "",
+                              testResult.summary.ramTotalMb
+                                ? t("endpoints.ramWithAmount", { ram: fmtMb(testResult.summary.ramTotalMb, intlLocale) })
+                                : "",
                               testResult.summary.tempC != null ? `${testResult.summary.tempC} °C` : "",
                             ].filter(Boolean).join(" · ")}
                           </div>
@@ -347,7 +352,7 @@ export function EndpointSettingsDialog({
                     ) : (
                       <div className="flex items-start gap-2">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <div className="min-w-0 break-words">{testResult.error || "Verbindung fehlgeschlagen"}</div>
+                        <div className="min-w-0 break-words">{testResult.error || t("endpoints.connectionFailed")}</div>
                       </div>
                     )}
                   </div>
@@ -358,7 +363,7 @@ export function EndpointSettingsDialog({
 
           {!isBuiltin && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Gerätetyp (per Test automatisch erkannt)</label>
+              <label className="text-xs font-medium text-muted-foreground">{t("endpoints.deviceTypeLabel")}</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
                   type="button"
@@ -366,7 +371,7 @@ export function EndpointSettingsDialog({
                   variant={kind === "linux" ? "default" : "outline"}
                   onClick={() => setKind("linux")}
                 >
-                  <Server className="h-3.5 w-3.5" /> Linux-Host
+                  <Server className="h-3.5 w-3.5" /> {t("endpoints.kindLinux")}
                 </Button>
                 <Button
                   type="button"
@@ -374,7 +379,7 @@ export function EndpointSettingsDialog({
                   variant={kind === "raspberry" ? "default" : "outline"}
                   onClick={() => setKind("raspberry")}
                 >
-                  <Cpu className="h-3.5 w-3.5" /> Raspberry Pi
+                  <Cpu className="h-3.5 w-3.5" /> {t("common.raspberryPi")}
                 </Button>
                 <Button
                   type="button"
@@ -382,7 +387,7 @@ export function EndpointSettingsDialog({
                   variant={kind === "macos" ? "default" : "outline"}
                   onClick={() => setKind("macos")}
                 >
-                  <Laptop className="h-3.5 w-3.5" /> macOS
+                  <Laptop className="h-3.5 w-3.5" /> {t("common.macos")}
                 </Button>
                 <Button
                   type="button"
@@ -394,25 +399,25 @@ export function EndpointSettingsDialog({
                     setAllowActions(false)
                   }}
                 >
-                  <Monitor className="h-3.5 w-3.5" /> Windows
+                  <Monitor className="h-3.5 w-3.5" /> {t("common.windows")}
                 </Button>
               </div>
             </div>
           )}
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Anzeigename</label>
+            <label className="text-xs font-medium text-muted-foreground">{t("endpoints.displayNameLabel")}</label>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="z.B. Homeserver, Pi oder Workstation"
+              placeholder={t("endpoints.displayNamePlaceholder")}
               required
             />
           </div>
 
           {kind !== "windows" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Startpfad im Dateibrowser</label>
+              <label className="text-xs font-medium text-muted-foreground">{t("endpoints.startPathLabel")}</label>
               <Input
                 value={rootDir}
                 onChange={(e) => setRootDir(e.target.value)}
@@ -427,20 +432,20 @@ export function EndpointSettingsDialog({
               disabled={Boolean(endpoint?.lockedOff)}
               onCheckedChange={(v) => setEnabled(Boolean(v))}
             />
-            <span>Endpunkt-Modul in {BRAND.brandName} aktivieren</span>
+            <span>{t("endpoints.enableInBrand", { brand: BRAND.brandName })}</span>
           </label>
 
           {kind !== "windows" && (
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={allowActions} onCheckedChange={(v) => setAllowActions(Boolean(v))} />
-              <span>Prozesse & Container im Browser steuern erlauben</span>
+              <span>{t("endpoints.allowBrowserActions")}</span>
             </label>
           )}
 
           {!isLocal && sshCopyCmd && (
             <div className="rounded-lg bg-secondary/50 p-2.5 text-xs">
               <div className="mb-1 text-muted-foreground">
-                Falls SSH noch ohne Passwort eingerichtet werden muss (einmalig vom VPS):
+                {t("endpoints.sshCopyHint")}
               </div>
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 truncate font-mono">{sshCopyCmd}</code>
@@ -459,23 +464,23 @@ export function EndpointSettingsDialog({
                 confirmDelete ? (
                   <div className="flex items-center gap-1.5">
                     <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={remove}>
-                      Wirklich entfernen
+                      {t("common.removeConfirm")}
                     </Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-                      Nein
+                      {t("common.no")}
                     </Button>
                   </div>
                 ) : (
                   <Button type="button" size="sm" variant="ghost" className="text-error" onClick={() => setConfirmDelete(true)}>
-                    <Trash2 className="h-3.5 w-3.5" /> Entfernen
+                    <Trash2 className="h-3.5 w-3.5" /> {t("common.remove")}
                   </Button>
                 )
               )}
             </div>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Abbrechen</Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
               <Button type="submit" disabled={busy || Boolean(endpoint?.lockedOff)}>
-                {busy && <Loader2 className="animate-spin" />} {isNew ? "Hinzufügen" : "Speichern"}
+                {busy && <Loader2 className="animate-spin" />} {isNew ? t("endpoints.add") : t("common.save")}
               </Button>
             </div>
           </div>

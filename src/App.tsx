@@ -5,6 +5,7 @@ import {
   type WolTarget, type ProxmoxTileData, type DashboardLayout, type TileId, type EndpointConfig, type EndpointKind,
   type RemoteMeta,
 } from "@/lib/api"
+import { translate, useI18n, type LocalePreference, type TranslationKey } from "@/i18n/core"
 import { cn, copyToClipboard } from "@/lib/utils"
 import { BRAND, applyThemePreference, getStoredTheme, type ThemePreference } from "@/lib/brand"
 import { hydrateCardStates } from "@/lib/cardState"
@@ -26,7 +27,7 @@ import {
   Server, HardDrive, RefreshCw, LogOut, ChevronRight, ArrowLeft, Square,
   Folder, AlertTriangle, Play, Lock, Loader2, FileWarning, Wrench, Info, KeyRound,
   History, Check, Power, SlidersHorizontal, ArrowUp, ArrowDown, Columns2, Maximize2,
-  Eye, EyeOff, GripVertical, HelpCircle, LayoutGrid, RotateCcw, Code2, Plus, Cpu, Thermometer, Trash2, Laptop, Monitor, ExternalLink, Copy,
+  Eye, EyeOff, GripVertical, HelpCircle, LayoutGrid, RotateCcw, Code2, Plus, Cpu, Thermometer, Trash2, Laptop, Monitor, ExternalLink, Copy, Globe,
 } from "lucide-react"
 
 type View =
@@ -36,22 +37,22 @@ type View =
   | { name: "ai" }
   | { name: "proxmox" }
 
-const GROUP_LABEL: Record<string, string> = {
-  docker: "Docker-Container", mcp: "MCP-Server", agent: "KI-Agenten",
-  dev: "Dev-Server/Build", bots: "Condriano-Bots", other: "übrige Prozesse",
-  index: "Medien-Indexer", dsm: "DSM-Dienste", system: "Systemdienste",
+const GROUP_KEY: Record<string, TranslationKey> = {
+  docker: "group.docker",
+  mcp: "group.mcp",
+  agent: "group.agent",
+  dev: "group.dev",
+  bots: "group.bots",
+  other: "group.other",
+  index: "group.index",
+  dsm: "group.dsm",
+  system: "group.system",
 }
 
-// Ein nacktes "/" im Balken sagt niemandem, was da vollaeuft. Der
-// Mountpoint bleibt als Hinweis rechts stehen, vorne steht, worum es geht.
-const MOUNT_LABEL: Record<string, string> = {
-  "/": "Systempartition",
-  "/volume1": "Volume 1 — Medien",
-  "/volume2": "Volume 2 — Daten",
-}
-
-function mountLabel(mount: string): string {
-  return MOUNT_LABEL[mount] ?? (mount.startsWith("/volume") ? `Volume ${mount.slice(7)}` : mount)
+const MOUNT_KEY: Record<string, TranslationKey> = {
+  "/": "mount.root",
+  "/volume1": "mount.volume1",
+  "/volume2": "mount.volume2",
 }
 
 const DEFAULT_RESET_COMMAND = "node server/reset-password.mjs"
@@ -82,6 +83,7 @@ async function fetchBootstrapData() {
 }
 
 export default function App() {
+  const { t } = useI18n()
   const [user, setUser] = useState<string | null>(null)
   const [authRequired, setAuthRequired] = useState(false)
   const [ready, setReady] = useState(false)
@@ -124,7 +126,7 @@ export default function App() {
       })
       .catch((err) => {
         if (!active) return
-        setBootErr(err instanceof Error ? err.message : "Server nicht erreichbar")
+        setBootErr(err instanceof Error ? err.message : translate("auth.serverUnreachable"))
       })
       .finally(() => {
         if (active) setReady(true)
@@ -136,7 +138,7 @@ export default function App() {
   if (bootErr) {
     return (
       <ConnectionError
-        message={bootErr}
+        message={bootErr || t("auth.serverUnreachable")}
         onRetry={() => {
           setReady(false)
           setBootErr("")
@@ -203,7 +205,25 @@ export default function App() {
   )
 }
 
+function LanguageQuickButton() {
+  const { locale, setLocalePreference, t } = useI18n()
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-8 gap-1 px-2 text-xs"
+      aria-label={t("header.languageToggleLabel")}
+      onClick={() => setLocalePreference(locale === "de" ? "en" : "de")}
+    >
+      <Globe className="h-3.5 w-3.5" />
+      {locale.toUpperCase()}
+    </Button>
+  )
+}
+
 function BrandFooter({ compact = false }: { compact?: boolean }) {
+  const { t } = useI18n()
   const publisherHost = BRAND.publisher.url.replace(/^https?:\/\/|\/+$/g, "")
   return (
     <footer
@@ -216,7 +236,7 @@ function BrandFooter({ compact = false }: { compact?: boolean }) {
     >
       <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", compact ? "justify-center" : "justify-between")}>
         <span>
-          {BRAND.brandName} · von{" "}
+          {BRAND.brandName} · {t("footer.by")}{" "}
           <a
             href={BRAND.publisher.url}
             target="_blank"
@@ -232,7 +252,7 @@ function BrandFooter({ compact = false }: { compact?: boolean }) {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 py-1 font-medium text-foreground underline decoration-dotted underline-offset-4 hover:text-primary"
         >
-          GitHub <ExternalLink className="h-3 w-3" />
+          {t("footer.github")} <ExternalLink className="h-3 w-3" />
         </a>
       </div>
     </footer>
@@ -248,17 +268,21 @@ function Splash() {
 }
 
 function ConnectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <VardloLockup className="mb-2 w-[148px]" />
-          <CardTitle>Verbindung unterbrochen</CardTitle>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <VardloLockup className="w-[148px]" />
+            <LanguageQuickButton />
+          </div>
+          <CardTitle>{t("auth.connectionInterrupted")}</CardTitle>
           <CardDescription>{message}</CardDescription>
         </CardHeader>
         <CardContent>
           <Button type="button" className="w-full" onClick={onRetry}>
-            <RefreshCw /> Erneut versuchen
+            <RefreshCw /> {t("auth.retry")}
           </Button>
         </CardContent>
       </Card>
@@ -277,6 +301,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
   onUserChange: (u: string) => void
   back?: () => void
 }) {
+  const { t, pref: localePref, setLocalePreference } = useI18n()
   const [pw, setPw] = useState(false)
   const [snippetsOpen, setSnippetsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -309,7 +334,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
     <header className="safe-top sticky top-0 z-20 border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2.5">
         {back ? (
-          <Button variant="ghost" size="icon" onClick={back} aria-label="Zurück">
+          <Button variant="ghost" size="icon" onClick={back} aria-label={t("common.back")}>
             <ArrowLeft />
           </Button>
         ) : (
@@ -317,20 +342,20 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
         )}
         <div className="flex-1 font-semibold tracking-tight">{BRAND.brandName}</div>
         <span className="text-xs text-muted-foreground">{user}</span>
-        <Button variant="ghost" size="icon" onClick={() => setModulesOpen(true)} aria-label="Module konfigurieren">
+        <Button variant="ghost" size="icon" onClick={() => setModulesOpen(true)} aria-label={t("header.modulesConfigure")}>
           <SlidersHorizontal />
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => setSnippetsOpen(true)} aria-label="Snippets">
+        <Button variant="ghost" size="icon" onClick={() => setSnippetsOpen(true)} aria-label={t("header.snippets")}>
           <Code2 />
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => setPw(true)} aria-label="Zugang ändern">
+        <Button variant="ghost" size="icon" onClick={() => setPw(true)} aria-label={t("auth.changeAccess")}>
           <KeyRound />
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="Hilfe & Einrichtung">
+        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label={t("header.helpAndSetup")}>
           <HelpCircle />
         </Button>
         {onLogout && (
-          <Button variant="ghost" size="icon" onClick={onLogout} aria-label="Abmelden">
+          <Button variant="ghost" size="icon" onClick={onLogout} aria-label={t("header.logout")}>
             <LogOut />
           </Button>
         )}
@@ -350,22 +375,22 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
         <Dialog open={modulesOpen} onOpenChange={setModulesOpen}>
           <DialogContent className="max-h-[85dvh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Module verwalten</DialogTitle>
+              <DialogTitle>{t("modules.title")}</DialogTitle>
               <DialogDescription>
-                Alle Host-Module (VPS, DiskStation, Linux, Raspberry Pi, macOS, Windows) sowie Proxmox und KI-Konten zentral konfigurieren.
+                {t("modules.description")}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-medium">Darstellung</div>
-                  <div className="text-xs text-muted-foreground">Farbschema (Midnight Teal)</div>
+                  <div className="text-sm font-medium">{t("modules.appearance")}</div>
+                  <div className="text-xs text-muted-foreground">{t("modules.appearanceDesc")}</div>
                 </div>
-                <div className="flex gap-1" role="group" aria-label="Darstellung">
+                <div className="flex gap-1" role="group" aria-label={t("modules.appearance")}>
                   {([
-                    ["system", "System"],
-                    ["light", "Hell"],
-                    ["dark", "Dunkel"],
+                    ["system", t("modules.themeSystem")],
+                    ["light", t("modules.themeLight")],
+                    ["dark", t("modules.themeDark")],
                   ] as const).map(([key, label]) => (
                     <Button
                       key={key}
@@ -379,6 +404,29 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                   ))}
                 </div>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">{t("modules.language")}</div>
+                  <div className="text-xs text-muted-foreground">{t("modules.languageDesc")}</div>
+                </div>
+                <div className="flex gap-1" role="group" aria-label={t("modules.language")}>
+                  {([
+                    ["system", t("modules.languageSystem")],
+                    ["de", t("modules.languageDe")],
+                    ["en", t("modules.languageEn")],
+                  ] as [LocalePreference, string][]).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      variant={localePref === key ? "default" : "outline"}
+                      onClick={() => setLocalePreference(key)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
               {endpoints.map((ep) => (
                 <div key={ep.id} className="flex items-center justify-between gap-2 rounded-lg border p-3">
                   <div className="min-w-0">
@@ -386,26 +434,26 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                       <span className="truncate">{ep.name}</span>
                       <Badge variant="secondary" className="text-[10px]">
                         {ep.kind === "raspberry"
-                          ? "Raspberry Pi"
+                          ? t("common.raspberryPi")
                           : ep.kind === "diskstation"
-                            ? "NAS"
+                            ? t("common.nas")
                             : ep.kind === "vps"
-                              ? "Lokal"
+                              ? t("common.localHost")
                               : ep.kind === "macos"
-                                ? "macOS"
+                                ? t("common.macos")
                                 : ep.kind === "windows"
-                                  ? "Windows"
-                                  : "Linux"}
+                                  ? t("common.windows")
+                                  : t("common.linux")}
                       </Badge>
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
                       {ep.lockedOff
-                        ? "Über .env gesperrt"
+                        ? t("common.lockedViaEnv")
                         : ep.enabled
                           ? ep.transport === "local"
-                            ? "Aktiv · lokaler Host"
-                            : `Aktiv · ${ep.user}@${ep.host || "Host fehlt"}`
-                          : "Deaktiviert"}
+                            ? t("modules.activeLocalHost")
+                            : t("modules.activeRemoteHost", { user: ep.user, host: ep.host || t("common.hostMissing") })
+                          : t("common.disabled")}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -418,10 +466,10 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                             disabled={deletingId === ep.id}
                             onClick={() => deleteCustomEndpoint(ep.id)}
                           >
-                            {deletingId === ep.id ? <Loader2 className="animate-spin" /> : "Löschen"}
+                            {deletingId === ep.id ? <Loader2 className="animate-spin" /> : t("common.delete")}
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => setConfirmDeleteId(null)}>
-                            Nein
+                            {t("common.no")}
                           </Button>
                         </>
                       ) : (
@@ -429,7 +477,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                           size="icon"
                           variant="ghost"
                           className="h-8 w-8 text-error"
-                          aria-label={`${ep.name} entfernen`}
+                          aria-label={t("modules.removeEndpointLabel", { name: ep.name })}
                           onClick={() => setConfirmDeleteId(ep.id)}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -442,7 +490,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                       disabled={Boolean(ep.lockedOff)}
                       onClick={() => { setModulesOpen(false); setConfirmDeleteId(null); setEditingEp(ep); setEpDialogOpen(true) }}
                     >
-                      Konfigurieren
+                      {t("common.configure")}
                     </Button>
                   </div>
                 </div>
@@ -450,11 +498,11 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
               {!addons.proxmox?.lockedOff && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border p-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">Proxmox VE</div>
+                    <div className="text-sm font-medium">{t("modules.proxmoxName")}</div>
                     <div className="truncate text-xs text-muted-foreground">
                       {addons.proxmox?.enabled
-                        ? `Aktiv · ${addons.proxmox.host || "Host fehlt"}`
-                        : "Deaktiviert"}
+                        ? `${t("common.active")} · ${addons.proxmox.host || t("common.hostMissing")}`
+                        : t("common.disabled")}
                     </div>
                   </div>
                   <Button
@@ -462,16 +510,16 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                     variant="outline"
                     onClick={() => { setModulesOpen(false); setPveOpen(true) }}
                   >
-                    Konfigurieren
+                    {t("common.configure")}
                   </Button>
                 </div>
               )}
               {!addons.aiAccounts.lockedOff && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border p-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">KI-Konten</div>
+                    <div className="text-sm font-medium">{t("modules.aiAccountsName")}</div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {addons.aiAccounts.enabled ? "Aktiv" : "Deaktiviert"}
+                      {addons.aiAccounts.enabled ? t("common.active") : t("common.disabled")}
                     </div>
                   </div>
                   <Button
@@ -479,7 +527,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                     variant="outline"
                     onClick={() => { setModulesOpen(false); setAiOpen(true) }}
                   >
-                    Konfigurieren
+                    {t("common.configure")}
                   </Button>
                 </div>
               )}
@@ -489,7 +537,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
                 className="w-full"
                 onClick={() => { setModulesOpen(false); setEditingEp(null); setEpDialogOpen(true) }}
               >
-                <Plus className="h-4 w-4" /> Endpunkt hinzufügen
+                <Plus className="h-4 w-4" /> {t("modules.addEndpoint")}
               </Button>
             </div>
           </DialogContent>
@@ -537,6 +585,7 @@ function Header({ user, resetCommand, addons, onAddonsChange, onEndpointsChanged
 }
 
 function PasswordResetHint({ resetCommand, label }: { resetCommand: string; label: string }) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -559,9 +608,7 @@ function PasswordResetHint({ resetCommand, label }: { resetCommand: string; labe
       </button>
       {open && (
         <div className="mt-2 space-y-2 rounded-lg border border-border/70 bg-muted/40 p-2.5 text-xs text-muted-foreground">
-          <p>
-            Aus Sicherheitsgründen wird das Passwort direkt per SSH auf dem Server neu gesetzt. Diesen Befehl dort ausführen:
-          </p>
+          <p>{t("auth.resetHintIntro")}</p>
           <div className="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1.5">
             <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground">
               {resetCommand}
@@ -572,14 +619,14 @@ function PasswordResetHint({ resetCommand, label }: { resetCommand: string; labe
               size="icon"
               className="h-7 w-7 shrink-0"
               onClick={handleCopy}
-              aria-label="Reset-Befehl kopieren"
-              title="Reset-Befehl kopieren"
+              aria-label={t("auth.resetHintCopyLabel")}
+              title={t("auth.resetHintCopyLabel")}
             >
               {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
             </Button>
           </div>
           <p className="text-[11px]">
-            Gilt sofort ohne Dienst-Neustart (bei aktiver Sperre nach 10 Fehlversuchen: <code className="font-mono">{`systemctl restart ${BRAND.serviceName}`}</code>).
+            {t("auth.resetHintRestart", { cmd: `systemctl restart ${BRAND.serviceName}` })}
           </p>
         </div>
       )}
@@ -587,9 +634,6 @@ function PasswordResetHint({ resetCommand, label }: { resetCommand: string; labe
   )
 }
 
-// Zugang aendern: Benutzername, Passwort oder beides. Leere Felder
-// bleiben unveraendert — so ist ein reines Umbenennen moeglich, ohne
-// sich ein neues Passwort ausdenken zu muessen.
 function AccountDialog({
   open, onOpenChange, user, resetCommand, onUserChange,
 }: {
@@ -599,51 +643,48 @@ function AccountDialog({
   resetCommand: string
   onUserChange: (u: string) => void
 }) {
+  const { t } = useI18n()
   const [oldP, setOldP] = useState(""), [newP, setNewP] = useState(""), [rep, setRep] = useState("")
   const [newU, setNewU] = useState(user)
   const [msg, setMsg] = useState(""), [ok, setOk] = useState(false), [busy, setBusy] = useState(false)
 
-  // Beim Oeffnen den aktuellen Namen vorbelegen. Ohne das steht nach
-  // einer Umbenennung im wieder geoeffneten Dialog der alte Wert.
   useEffect(() => {
     if (open) { setNewU(user); setMsg(""); setOk(false); setOldP(""); setNewP(""); setRep("") }
   }, [open, user])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setMsg(""); setOk(false)
-    if (newP !== rep) { setMsg("Die beiden neuen Passwörter stimmen nicht überein."); return }
+    if (newP !== rep) { setMsg(t("auth.passwordsMismatch")); return }
     const nameNeu = newU.trim() !== "" && newU.trim() !== user
-    if (!nameNeu && newP === "") { setMsg("Nichts geändert — neuen Namen oder neues Passwort eintragen."); return }
+    if (!nameNeu && newP === "") { setMsg(t("auth.nothingChanged")); return }
     setBusy(true)
     try {
       const r = await api.account(oldP, newP, newU.trim())
       onUserChange(r.user)
       setOk(true)
-      setMsg(nameNeu && newP ? "Benutzername und Passwort geändert."
-        : nameNeu ? "Benutzername geändert." : "Passwort geändert.")
+      setMsg(nameNeu && newP ? t("auth.changedBoth")
+        : nameNeu ? t("auth.changedUser") : t("auth.changedPass"))
       setOldP(""); setNewP(""); setRep("")
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Fehler") } finally { setBusy(false) }
+    } catch (e) { setMsg(e instanceof Error ? e.message : t("common.error")) } finally { setBusy(false) }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Zugang ändern</DialogTitle>
+          <DialogTitle>{t("auth.changeAccess")}</DialogTitle>
           <DialogDescription>
-            Angemeldet wird nur mit dem Passwort. Der Name dient der
-            Anzeige. Was leer bleibt, bleibt wie es ist; angemeldete
-            Geräte bleiben angemeldet.
+            {t("auth.changeAccessDesc")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
-          <Input type="password" placeholder="Bisheriges Passwort" value={oldP}
+          <Input type="password" placeholder={t("auth.oldPasswordPlaceholder")} value={oldP}
             onChange={(e) => setOldP(e.target.value)} autoComplete="current-password" required />
-          <Input placeholder="Anzeigename" value={newU}
+          <Input placeholder={t("auth.displayNamePlaceholder")} value={newU}
             onChange={(e) => setNewU(e.target.value)} autoComplete="username" autoCapitalize="none" />
-          <Input type="password" placeholder="Neues Passwort (leer = unverändert)" value={newP}
+          <Input type="password" placeholder={t("auth.newPasswordPlaceholder")} value={newP}
             onChange={(e) => setNewP(e.target.value)} autoComplete="new-password" />
-          <Input type="password" placeholder="Neues Passwort wiederholen" value={rep}
+          <Input type="password" placeholder={t("auth.repeatPasswordPlaceholder")} value={rep}
             onChange={(e) => setRep(e.target.value)} autoComplete="new-password" />
           {msg && (
             <p className={cn("text-sm", ok ? "text-success" : "text-error")}>
@@ -651,28 +692,24 @@ function AccountDialog({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Schließen</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.close")}</Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />}Ändern
+              {busy && <Loader2 className="animate-spin" />}{t("auth.submitChange")}
             </Button>
           </div>
-          <PasswordResetHint resetCommand={resetCommand} label="Bisheriges Passwort vergessen?" />
+          <PasswordResetHint resetCommand={resetCommand} label={t("auth.oldPasswordForgot")} />
         </form>
       </DialogContent>
     </Dialog>
   )
 }
 
-// Anmeldung NUR ueber das Passwort. Es gibt genau einen Zugang, ein
-// Benutzername unterscheidet also nichts und waere ein Feld, das man
-// jedes Mal ausfuellt, ohne dass es etwas entscheidet. Der Name lebt in
-// der Konfiguration weiter (Kopfzeile, Sitzung) und laesst sich ueber
-// den Zugang-Dialog aendern.
 function Login({ configured, resetCommand, onDone }: {
   configured: boolean
   resetCommand: string
   onDone: (u: string) => void
 }) {
+  const { t, intlLocale } = useI18n()
   const [p, setP] = useState("")
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false)
 
@@ -680,34 +717,34 @@ function Login({ configured, resetCommand, onDone }: {
     e.preventDefault(); setErr(""); setBusy(true)
     try {
       if (!configured) await api.setup("", p)
-      // Den Namen aus der ANTWORT nehmen, nicht aus dem Formular: beim
-      // Einrichten ohne Namen vergibt der Server den Vorgabewert, und
-      // die Kopfzeile soll den echten Wert zeigen, nicht einen leeren.
       const r = await api.login("", p)
       onDone(r.user)
-    } catch (e) { setErr(e instanceof Error ? e.message : "Fehler") } finally { setBusy(false) }
+    } catch (e) { setErr(e instanceof Error ? e.message : t("common.error")) } finally { setBusy(false) }
   }
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <VardloLockup className="mb-2 w-[148px]" />
-          <CardTitle>{configured ? "Anmelden" : "Einrichten"}</CardTitle>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <VardloLockup className="w-[148px]" />
+            <LanguageQuickButton />
+          </div>
+          <CardTitle>{configured ? t("auth.login") : t("auth.setup")}</CardTitle>
           <CardDescription>
-            {configured ? BRAND.taglines["de-DE"] : "Erster Start — Passwort festlegen"}
+            {configured ? BRAND.taglines[intlLocale] : t("auth.firstStartHint")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-3">
-            <Input type="password" placeholder="Passwort" value={p} onChange={(e) => setP(e.target.value)}
+            <Input type="password" placeholder={t("auth.passwordPlaceholder")} value={p} onChange={(e) => setP(e.target.value)}
               autoComplete={configured ? "current-password" : "new-password"} required autoFocus />
             {err && <p className="text-sm text-error">{err}</p>}
             <Button type="submit" className="w-full" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />}
-              {configured ? "Anmelden" : "Einrichten"}
+              {configured ? t("auth.login") : t("auth.setup")}
             </Button>
-            {configured && <PasswordResetHint resetCommand={resetCommand} label="Passwort vergessen?" />}
+            {configured && <PasswordResetHint resetCommand={resetCommand} label={t("auth.forgotPassword")} />}
           </form>
         </CardContent>
       </Card>
@@ -716,15 +753,8 @@ function Login({ configured, resetCommand, onDone }: {
   )
 }
 
-// ── Verlauf: was wurde beendet? ──────────────────────────────────────
-// Ein beendeter Prozess verschwand vorher spurlos: Hinweis weg, Last
-// weg — aber die Frage "was war das eigentlich, und hätte das laufen
-// sollen?" kommt erst Tage später, wenn etwas fehlt. Dann gab es nichts
-// mehr nachzulesen.
-//
-// Standardmäßig eingeklappt: im Normalfall interessiert der Verlauf
-// nicht, und eine Liste, die immer offensteht, verdrängt die Befunde.
 function JournalBody() {
+  const { t, intlLocale } = useI18n()
   const [eintraege, setEintraege] = useState<JournalEntry[] | null>(null)
 
   useEffect(() => {
@@ -735,10 +765,10 @@ function JournalBody() {
     const d = new Date(iso)
     const heute = new Date()
     const tage = Math.floor((+new Date(heute.toDateString()) - +new Date(d.toDateString())) / 86400000)
-    const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
-    if (tage === 0) return `heute ${uhr}`
-    if (tage === 1) return `gestern ${uhr}`
-    return `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${uhr}`
+    const uhr = d.toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" })
+    if (tage === 0) return t("journal.today", { time: uhr })
+    if (tage === 1) return t("journal.yesterday", { time: uhr })
+    return `${d.toLocaleDateString(intlLocale, { day: "2-digit", month: "2-digit" })} ${uhr}`
   }
 
   if (!eintraege) {
@@ -747,7 +777,7 @@ function JournalBody() {
   if (eintraege.length === 0) {
     return (
       <p className="py-3 text-center text-sm text-muted-foreground">
-        Noch nichts beendet.
+        {t("journal.empty")}
       </p>
     )
   }
@@ -761,12 +791,12 @@ function JournalBody() {
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium break-words">{e.was}</div>
             <div className="mt-0.5 text-xs leading-snug text-muted-foreground">
-              {e.art} · {e.host} · {wann(e.zeit)} · durch {e.wer}
+              {t("journal.meta", { kind: e.art, host: e.host, when: wann(e.zeit), who: e.wer })}
               {e.ref ? ` · pid ${e.ref}` : ""}
             </div>
             {!e.ok && e.grund && (
               <div className="mt-0.5 text-xs text-warning">
-                Nicht ausgeführt: {e.grund}
+                {t("journal.notExecuted", { reason: e.grund })}
               </div>
             )}
             {e.hinweis && (
@@ -780,31 +810,31 @@ function JournalBody() {
 }
 
 function Verlauf() {
+  const { t } = useI18n()
   return (
     <CollapsibleCard
       id="host.vps.journal"
       defaultOpen={false}
-      title={<><History className="h-4 w-4" />Verlauf</>}
-      description="Was zuletzt beendet oder gestoppt wurde."
+      title={<><History className="h-4 w-4" />{t("journal.title")}</>}
+      description={t("journal.description")}
     >
       <JournalBody />
     </CollapsibleCard>
   )
 }
 
-// ── Übersicht: flexibel anordenbare Kacheln ───────────────────────────
 const DEFAULT_LAYOUT: DashboardLayout = {
   order: ["vps", "ds", "proxmox", "ai", "wol"],
   wide: ["proxmox", "ai", "wol"],
   hidden: [],
 }
 
-const STATIC_TILE_LABEL: Record<string, string> = {
-  vps: "VPS",
-  ds: "DiskStation",
-  proxmox: "Proxmox",
-  ai: "KI-Konten",
-  wol: "Wake-on-LAN",
+const STATIC_TILE_KEY: Record<string, TranslationKey> = {
+  vps: "tile.vps",
+  ds: "tile.ds",
+  proxmox: "tile.proxmox",
+  ai: "tile.ai",
+  wol: "tile.wol",
 }
 
 function hostIcon(kind?: EndpointKind) {
@@ -841,6 +871,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
   onOpenAi: () => void
   onOpenProxmox: () => void
 }) {
+  const { t } = useI18n()
   const [data, setData] = useState<{ hosts?: Tile[]; vps: Tile | null; ds: Tile | null; proxmox?: ProxmoxTileData | null } | null>(null)
   const [layout, setLayout] = useState<DashboardLayout>(() => readCachedLayout())
   const [editing, setEditing] = useState(false)
@@ -869,8 +900,8 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
         try { localStorage.setItem(BRAND.storageKeys.layout, JSON.stringify(ly.value)) } catch {}
       }
     })
-    const t = setInterval(load, 30000)
-    return () => { active = false; clearInterval(t) }
+    const timer = setInterval(load, 30000)
+    return () => { active = false; clearInterval(timer) }
   }, [load, endpointEpoch])
 
   const hostTiles = useMemo<Tile[]>(() => {
@@ -896,7 +927,8 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
     const rawId = id.startsWith("host:") ? id.slice(5) : id
     const ep = endpoints.find((e) => e.id === rawId)
     if (ep?.name) return ep.name
-    return STATIC_TILE_LABEL[id] || rawId
+    const key = STATIC_TILE_KEY[id]
+    return key ? t(key) : rawId
   }
 
   const commitLayout = (next: DashboardLayout) => {
@@ -1001,25 +1033,25 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-sm font-medium text-muted-foreground">Übersicht</h1>
+        <h1 className="text-sm font-medium text-muted-foreground">{t("overview.title")}</h1>
         <div className="flex flex-wrap items-center gap-1.5">
           {editing && (
             <Button variant="ghost" size="sm" onClick={() => commitLayout(DEFAULT_LAYOUT)}>
-              <RotateCcw /> Standard
+              <RotateCcw /> {t("overview.defaultLayout")}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-            <Plus /> Endpunkt
+            <Plus /> {t("overview.addEndpoint")}
           </Button>
           <Button
             variant={editing ? "default" : "outline"}
             size="sm"
             onClick={() => { setEditing((e) => !e); setDragId(null); setOverId(null) }}
           >
-            {editing ? <><Check /> Fertig</> : <><LayoutGrid /> Anordnen</>}
+            {editing ? <><Check /> {t("overview.done")}</> : <><LayoutGrid /> {t("overview.arrange")}</>}
           </Button>
           <Button variant="ghost" size="sm" onClick={load} disabled={busy}>
-            <RefreshCw className={cn(busy && "animate-spin")} /> Aktualisieren
+            <RefreshCw className={cn(busy && "animate-spin")} /> {t("overview.refresh")}
           </Button>
         </div>
       </div>
@@ -1107,7 +1139,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                         variant="ghost"
                         className="h-7 px-2"
                         disabled={idx === 0}
-                        aria-label={`${tileLabel(id)} nach oben`}
+                        aria-label={t("overview.moveUp", { name: tileLabel(id) })}
                         onClick={() => moveStep(id, -1)}
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
@@ -1118,7 +1150,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                         variant="ghost"
                         className="h-7 px-2"
                         disabled={idx === visibleOrder.length - 1}
-                        aria-label={`${tileLabel(id)} nach unten`}
+                        aria-label={t("overview.moveDown", { name: tileLabel(id) })}
                         onClick={() => moveStep(id, 1)}
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
@@ -1128,10 +1160,12 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                         size="sm"
                         variant="outline"
                         className="h-7 px-2 text-xs"
-                        aria-label={`${tileLabel(id)} Breite umschalten`}
+                        aria-label={t("overview.toggleWidth", { name: tileLabel(id) })}
                         onClick={() => toggleWide(id)}
                       >
-                        {isWide ? <><Columns2 className="h-3.5 w-3.5" /> Halb</> : <><Maximize2 className="h-3.5 w-3.5" /> Voll</>}
+                        {isWide
+                          ? <><Columns2 className="h-3.5 w-3.5" /> {t("overview.widthHalf")}</>
+                          : <><Maximize2 className="h-3.5 w-3.5" /> {t("overview.widthFull")}</>}
                       </Button>
                       <Button
                         type="button"
@@ -1139,7 +1173,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                         variant="ghost"
                         className="h-7 px-2"
                         disabled={visibleOrder.length <= 1}
-                        aria-label={`${tileLabel(id)} ausblenden`}
+                        aria-label={t("overview.hideTile", { name: tileLabel(id) })}
                         onClick={() => toggleHidden(id)}
                       >
                         <EyeOff className="h-3.5 w-3.5" />
@@ -1154,7 +1188,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                               className="h-7 px-2 text-xs"
                               onClick={() => deleteHostEndpoint(id.slice(5))}
                             >
-                              Löschen
+                              {t("common.delete")}
                             </Button>
                             <Button
                               type="button"
@@ -1163,7 +1197,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                               className="h-7 px-2 text-xs"
                               onClick={() => setConfirmTileDelete(null)}
                             >
-                              Nein
+                              {t("common.no")}
                             </Button>
                           </>
                         ) : (
@@ -1172,7 +1206,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                             size="sm"
                             variant="ghost"
                             className="h-7 px-2 text-error"
-                            aria-label={`${tileLabel(id)} entfernen`}
+                            aria-label={t("overview.removeTile", { name: tileLabel(id) })}
                             onClick={() => setConfirmTileDelete(id)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1185,7 +1219,7 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
                 {content || (
                   <Card>
                     <CardContent className="pt-4 text-xs text-muted-foreground">
-                      {tileLabel(id)} (aktuell keine Ziele konfiguriert)
+                      {t("overview.noTargetsConfigured", { name: tileLabel(id) })}
                     </CardContent>
                   </Card>
                 )}
@@ -1198,12 +1232,12 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
       {editing && hiddenTiles.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Ausgeblendete Kacheln</CardTitle>
+            <CardTitle className="text-sm">{t("overview.hiddenTiles")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             {hiddenTiles.map((id) => (
               <Button key={id} size="sm" variant="outline" onClick={() => toggleHidden(id)}>
-                <Eye className="h-3.5 w-3.5" /> {tileLabel(id)} einblenden
+                <Eye className="h-3.5 w-3.5" /> {t("overview.showTile", { name: tileLabel(id) })}
               </Button>
             ))}
           </CardContent>
@@ -1213,27 +1247,15 @@ function Overview({ aiEnabled, proxmoxEnabled, endpoints, endpointEpoch, onEndpo
   )
 }
 
-// ── Wake-on-LAN ───────────────────────────────────────────────────────
-// Nach dem Senden wird engmaschig nachgesehen, bis der Rechner antwortet.
-// Die Wartezeit ist bewusst ein ZUSTAND, keine feste Dauer: wie lange ein
-// PC zum Hochfahren braucht, haengt an Platte, BIOS und Windows-Laune.
-// Ein fester Timer wuerde entweder zu frueh aufgeben oder unnoetig lange
-// stehen. Die Obergrenze ist reiner Endlosschutz — ihr Ablauf ist KEIN
-// Erfolg und wird auch nicht als solcher angezeigt.
 const WOL_POLL_MS = 5000
 const WOL_GIVEUP_MS = 180000
 
 function WolPanel({ onTargetsChange }: { onTargetsChange?: (count: number) => void }) {
+  const { t } = useI18n()
   const [targets, setTargets] = useState<WolTarget[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState("")
-  // Seit wann auf welchen Rechner gewartet wird. Ohne den Startzeitpunkt
-  // liesse sich weder die verstrichene Zeit anzeigen noch das Aufgeben
-  // begrenzen.
   const [waiting, setWaiting] = useState<Record<string, number>>({})
-  // Nur damit die Sekundenanzeige weiterlaeuft. Bewusst NICHT mit
-  // Date.now() beim Rendern geloest: das waere bei jedem Neuzeichnen ein
-  // anderer Wert, auch ohne Zeitfortschritt.
   const [tick, setTick] = useState(0)
   const now = useMemo(() => Date.now(), [tick, targets])
 
@@ -1247,32 +1269,22 @@ function WolPanel({ onTargetsChange }: { onTargetsChange?: (count: number) => vo
 
   useEffect(() => { load() }, [load])
 
-  // Zwei Takte: langsam im Ruhezustand, schnell solange jemand hochfaehrt.
-  // Ein durchgehend schneller Takt waere eine SSH-Verbindung zur DS alle
-  // fuenf Sekunden, rund um die Uhr — fuer eine Frage, die meistens
-  // niemand stellt.
   const wartend = Object.keys(waiting).length > 0
   useEffect(() => {
-    // Sekundenanzeige im Sekundentakt, Messung im langsameren: die Zahl
-    // soll fluessig laufen, ohne dafuer jede Sekunde eine SSH-Verbindung
-    // aufzumachen.
     const anzeige = wartend ? setInterval(() => setTick((n) => n + 1), 1000) : null
     const messung = setInterval(load, wartend ? WOL_POLL_MS : 60000)
     return () => { if (anzeige) clearInterval(anzeige); clearInterval(messung) }
   }, [wartend, load])
 
-  // Warten beenden, sobald der Rechner antwortet — oder die Obergrenze
-  // erreicht ist. Beides wird hier entschieden, damit es nur eine Stelle
-  // gibt, die den Wartezustand aufloest.
   useEffect(() => {
     if (!targets) return
     setWaiting((w) => {
       const next = { ...w }
       let geaendert = false
-      for (const t of targets) {
-        if (next[t.id] == null) continue
-        if ((t.measured && t.reachable) || Date.now() - next[t.id] > WOL_GIVEUP_MS) {
-          delete next[t.id]
+      for (const target of targets) {
+        if (next[target.id] == null) continue
+        if ((target.measured && target.reachable) || Date.now() - next[target.id] > WOL_GIVEUP_MS) {
+          delete next[target.id]
           geaendert = true
         }
       }
@@ -1280,17 +1292,15 @@ function WolPanel({ onTargetsChange }: { onTargetsChange?: (count: number) => vo
     })
   }, [targets])
 
-  async function weck(t: WolTarget) {
-    setBusy(t.id); setMsg("")
+  async function weck(target: WolTarget) {
+    setBusy(target.id); setMsg("")
     try {
-      const r = await api.wake(t.id)
+      const r = await api.wake(target.id)
       setMsg(r.reason)
-      // Nur warten, wenn wirklich gesendet wurde. Bei "war schon wach"
-      // oder einem Fehlschlag gibt es nichts, worauf man wartet.
-      if (r.ok && !r.already) setWaiting((w) => ({ ...w, [t.id]: Date.now() }))
+      if (r.ok && !r.already) setWaiting((w) => ({ ...w, [target.id]: Date.now() }))
       await load()
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Senden fehlgeschlagen")
+      setMsg(e instanceof Error ? e.message : t("wol.sendFailed"))
     } finally { setBusy(null) }
   }
 
@@ -1300,55 +1310,50 @@ function WolPanel({ onTargetsChange }: { onTargetsChange?: (count: number) => vo
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
-          <Power className="h-4 w-4" /> Rechner im Heimnetz
+          <Power className="h-4 w-4" /> {t("wol.title")}
         </CardTitle>
         <CardDescription>
-          Geweckt wird über die DiskStation — sie sitzt im selben Netz. Der VPS
-          selbst kann kein Magic Packet ins Heimnetz schicken.
+          {t("wol.description")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         {msg && <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs">{msg}</p>}
-        {targets.map((t) => {
-          const seit = waiting[t.id]
+        {targets.map((target) => {
+          const seit = waiting[target.id]
           const sek = seit ? Math.floor((now - seit) / 1000) : 0
           return (
-            <div key={t.id} className="flex items-center gap-3 rounded-lg border px-3 py-2">
+            <div key={target.id} className="flex items-center gap-3 rounded-lg border px-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{t.name}</span>
-                  {/* Drei Zustaende, nicht zwei: "nicht gemessen" ist eine
-                      eigene Aussage. Wer eine kaputte SSH-Verbindung als
-                      "schläft" anzeigt, laesst den Nutzer auf einen
-                      Rechner warten, der laengst laeuft. */}
-                  {!t.measured ? (
-                    <Badge variant="secondary">nicht messbar</Badge>
-                  ) : t.reachable ? (
+                  <span className="text-sm font-medium">{target.name}</span>
+                  {!target.measured ? (
+                    <Badge variant="secondary">{t("wol.notMeasurable")}</Badge>
+                  ) : target.reachable ? (
                     <Badge variant="ok">
-                      <Check className="mr-1 h-3 w-3" /> erreichbar
+                      <Check className="mr-1 h-3 w-3" /> {t("wol.reachable")}
                     </Badge>
                   ) : seit ? (
                     <Badge variant="warn">
                       <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                      fährt hoch — {Math.floor(sek / 60)}:{String(sek % 60).padStart(2, "0")}
+                      {t("wol.booting", { min: Math.floor(sek / 60), sec: String(sek % 60).padStart(2, "0") })}
                     </Badge>
                   ) : (
-                    <Badge variant="secondary">aus</Badge>
+                    <Badge variant="secondary">{t("wol.off")}</Badge>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {t.ip ? `${t.ip} · ` : ""}{t.mac}
-                  {t.reason ? ` · ${t.reason}` : ""}
+                  {target.ip ? `${target.ip} · ` : ""}{target.mac}
+                  {target.reason ? ` · ${target.reason}` : ""}
                 </p>
               </div>
               <Button
                 size="sm"
-                variant={t.measured && t.reachable ? "ghost" : "default"}
-                disabled={busy === t.id || Boolean(seit)}
-                onClick={() => weck(t)}
+                variant={target.measured && target.reachable ? "ghost" : "default"}
+                disabled={busy === target.id || Boolean(seit)}
+                onClick={() => weck(target)}
               >
-                {busy === t.id ? <Loader2 className="animate-spin" /> : <Power />}
-                {t.measured && t.reachable ? "Erneut wecken" : "Aufwecken"}
+                {busy === target.id ? <Loader2 className="animate-spin" /> : <Power />}
+                {target.measured && target.reachable ? t("wol.wakeAgain") : t("wol.wake")}
               </Button>
             </div>
           )
@@ -1367,7 +1372,20 @@ function HostTile({ tile, title, icon, onOpen, onConfigure, onDelete, disabled =
   onDelete?: () => void
   disabled?: boolean
 }) {
+  const { t, intlLocale } = useI18n()
   const [confirmRemove, setConfirmRemove] = useState(false)
+
+  const mountLabel = (mount: string): string => {
+    const k = MOUNT_KEY[mount]
+    if (k) return t(k)
+    if (mount.startsWith("/volume")) return t("mount.volumeN", { n: mount.slice(7) })
+    return mount
+  }
+
+  const groupLabel = (g: string): string => {
+    const k = GROUP_KEY[g]
+    return k ? t(k) : g
+  }
 
   if (!tile.reachable) {
     return (
@@ -1377,36 +1395,34 @@ function HostTile({ tile, title, icon, onOpen, onConfigure, onDelete, disabled =
       >
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">{icon}<span className="truncate">{title}</span>
-            <Badge variant="destructive" className="ml-auto shrink-0">nicht erreichbar</Badge>
+            <Badge variant="destructive" className="ml-auto shrink-0">{t("common.unreachableLower")}</Badge>
           </CardTitle>
           {tile.targetHost && tile.transport === "ssh" && (
             <CardDescription className="truncate font-mono text-xs">{tile.targetHost}</CardDescription>
           )}
         </CardHeader>
         <CardContent className="space-y-2.5">
-          {/* "Nicht erreichbar" ist nie dasselbe wie "in Ordnung" — der
-              Grund gehört sichtbar hin, nicht in eine leere Kachel. */}
           <p className="text-xs text-muted-foreground">{tile.error}</p>
           {(onConfigure || onDelete) && (
             <div className="flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
               {onConfigure && (
                 <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onConfigure}>
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> Konfigurieren
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> {t("common.configure")}
                 </Button>
               )}
               {onDelete && (
                 confirmRemove ? (
                   <>
                     <Button type="button" size="sm" variant="destructive" className="h-7 text-xs" onClick={onDelete}>
-                      Wirklich entfernen
+                      {t("common.removeConfirm")}
                     </Button>
                     <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRemove(false)}>
-                      Nein
+                      {t("common.no")}
                     </Button>
                   </>
                 ) : (
                   <Button type="button" size="sm" variant="ghost" className="h-7 text-xs text-error" onClick={() => setConfirmRemove(true)}>
-                    <Trash2 className="h-3.5 w-3.5" /> Entfernen
+                    <Trash2 className="h-3.5 w-3.5" /> {t("common.remove")}
                   </Button>
                 )
               )}
@@ -1440,35 +1456,36 @@ function HostTile({ tile, title, icon, onOpen, onConfigure, onDelete, disabled =
           <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <span>{c.cores} Kerne · Load {c.load1.toFixed(2)}</span>
-          {tile.containers != null && tile.containers > 0 && <span>{tile.containersRunning}/{tile.containers} Container</span>}
-          {tile.tmux != null && <span>{tile.tmux} tmux</span>}
-          {throttledNow && <Badge variant="destructive">Strom/Drosselung</Badge>}
-          {failedCount > 0 && <Badge variant="warn">{failedCount} Dienst-Fehler</Badge>}
-          {/* Befundzahl schon auf der Kachel: sonst sieht man erst nach
-              einem Klick, dass es überhaupt etwas zu tun gibt. */}
+          <span>{t("common.coresAndLoad", { cores: c.cores, load: c.load1.toFixed(2) })}</span>
+          {tile.containers != null && tile.containers > 0 && (
+            <span>{t("common.containersCount", { running: tile.containersRunning, total: tile.containers })}</span>
+          )}
+          {tile.tmux != null && <span>{t("common.tmuxCount", { count: tile.tmux })}</span>}
+          {throttledNow && <Badge variant="destructive">{t("tile.throttled")}</Badge>}
+          {failedCount > 0 && <Badge variant="warn">{t("tile.failedUnits", { count: failedCount })}</Badge>}
           {!!tile.findingCount && (
             <Badge variant={tile.worstFinding === "crit" ? "destructive" : tile.worstFinding === "warn" ? "warn" : "secondary"}>
-              {tile.findingCount} {tile.findingCount === 1 ? "Befund" : "Befunde"}
+              {t("tile.findingBadge", {
+                count: tile.findingCount,
+                word: tile.findingCount === 1 ? t("tile.findingOne") : t("tile.findingMany"),
+              })}
             </Badge>
           )}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2.5">
-        {c.busyPct != null && <Meter label="CPU" usedMb={busyPct} totalMb={100} warn={70} crit={90} unit="percent" />}
-        <Meter label="RAM" usedMb={m.ramUsedMb} totalMb={m.ramTotalMb} warn={75} crit={90} />
-        <Meter label="Swap" usedMb={m.swapUsedMb} totalMb={m.swapTotalMb} warn={50} crit={80} />
+        {c.busyPct != null && <Meter label={t("common.cpu")} usedMb={busyPct} totalMb={100} warn={70} crit={90} unit="percent" />}
+        <Meter label={t("common.ram")} usedMb={m.ramUsedMb} totalMb={m.ramTotalMb} warn={75} crit={90} />
+        <Meter label={t("common.swap")} usedMb={m.swapUsedMb} totalMb={m.swapTotalMb} warn={50} crit={80} />
         {tile.volumes?.slice(0, 3).map((v) => (
           <Meter key={v.mount} label={mountLabel(v.mount)} hint={v.mount} usedMb={v.usedMb} totalMb={v.totalMb} warn={80} crit={92} />
         ))}
-        {/* Die Aufteilung schon auf der Kachel: sie beantwortet die erste
-            Frage bei hohem Swap — WER hält ihn. */}
         {tile.groups && (
           <div className="pt-1 space-y-0.5">
             {Object.entries(tile.groups).sort((a, b) => b[1].swapMb - a[1].swapMb).slice(0, 3).map(([k, g]) => (
               <div key={k} className="flex justify-between text-xs text-muted-foreground tabular-nums">
-                <span>{GROUP_LABEL[k] ?? k}</span>
-                <span>{fmtMb(g.swapMb)} · {g.count}×</span>
+                <span>{groupLabel(k)}</span>
+                <span>{fmtMb(g.swapMb, intlLocale)} · {g.count}×</span>
               </div>
             ))}
           </div>
@@ -1478,7 +1495,6 @@ function HostTile({ tile, title, icon, onOpen, onConfigure, onDelete, disabled =
   )
 }
 
-// ── Detailansicht je Host, inkl. Cleaning ────────────────────────────
 type Candidate = Target & { label: string; sub: string; mb: number; locked: boolean; lockReason?: string; section: string }
 
 function fmtHostUptime(sec?: number): string {
@@ -1498,6 +1514,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
   onDeleted: () => void
   onDisk: (dir: string) => void
 }) {
+  const { t, intlLocale } = useI18n()
   const [cands, setCands] = useState<Candidate[] | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [title, setTitle] = useState(endpoint?.name || (host === "vps" ? "VPS" : host === "ds" ? "DiskStation" : host))
@@ -1516,14 +1533,24 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [finds, setFinds] = useState<Finding[]>([])
   const [maintainMsg, setMaintainMsg] = useState("")
-  // Fortschritt des laufenden Stopplaufs. `null` heisst: laeuft gerade
-  // keiner.
   const [fortschritt, setFortschritt] = useState<{
     fertig: number; gesamt: number; aktuell: string; ok: number; fehl: number; nachmessen: boolean
   } | null>(null)
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.act>> | null>(null)
 
-  const key = (t: Target) => `${t.host}:${t.kind}:${t.ref}`
+  const mountLabel = (mount: string): string => {
+    const k = MOUNT_KEY[mount]
+    if (k) return t(k)
+    if (mount.startsWith("/volume")) return t("mount.volumeN", { n: mount.slice(7) })
+    return mount
+  }
+
+  const groupLabel = useCallback((g: string): string => {
+    const k = GROUP_KEY[g]
+    return k ? t(k) : g
+  }, [t])
+
+  const key = (target: Target) => `${target.host}:${target.kind}:${target.ref}`
 
   const load = useCallback(async (force = false) => {
     setBusy(true); setErr("")
@@ -1536,7 +1563,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       setMeta(d.meta || null)
       setFailedUnits(d.failedUnits || [])
       if (d.reachable === false) {
-        setErr(d.error || "nicht erreichbar")
+        setErr(d.error || t("common.unreachableLower"))
         setMem(null); setVolumes([]); setGroups(null); setUnassigned(null); setFinds([]); setCands([])
         return
       }
@@ -1547,23 +1574,23 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
 
       const list: Candidate[] = []
       if (host === "vps") {
-        for (const t of d.tmux ?? []) {
+        for (const tm of d.tmux ?? []) {
           list.push({
-            host: "vps", kind: "tmux", ref: t.name, owner: t.owner,
-            sock: `/tmp/tmux-${t.owner === "root" ? "0" : "1001"}/default`,
-            label: `tmux ${t.name}`,
-            sub: `${t.owner} · ${t.count} Prozesse${t.attached ? " · verbunden" : ""}`,
-            mb: t.rssMb + t.swapMb, locked: !canAct, lockReason: !canAct ? "Nur Lesen" : undefined,
-            section: "tmux-Sessions",
+            host: "vps", kind: "tmux", ref: tm.name, owner: tm.owner,
+            sock: `/tmp/tmux-${tm.owner === "root" ? "0" : "1001"}/default`,
+            label: t("host.tmuxLabel", { name: tm.name }),
+            sub: `${t("host.tmuxSub", { owner: tm.owner, count: tm.count })}${tm.attached ? t("host.tmuxAttached") : ""}`,
+            mb: tm.rssMb + tm.swapMb, locked: !canAct, lockReason: !canAct ? t("common.readOnly") : undefined,
+            section: t("host.tmuxSection"),
           })
         }
         for (const c of d.docker) {
           list.push({
             host: "vps", kind: "docker", ref: c.id, name: c.name,
-            label: c.name, sub: `Container · ${fmtMb((c.rssMb ?? 0) + (c.swapMb ?? 0))}`,
+            label: c.name, sub: t("host.containerSub", { size: fmtMb((c.rssMb ?? 0) + (c.swapMb ?? 0), intlLocale) }),
             mb: (c.rssMb ?? 0) + (c.swapMb ?? 0),
-            locked: c.protected || !canAct, lockReason: !canAct ? "Nur Lesen" : "Datenbank/Gateway",
-            section: "Docker-Container",
+            locked: c.protected || !canAct, lockReason: !canAct ? t("common.readOnly") : t("host.lockDbGateway"),
+            section: t("host.dockerSection"),
           })
         }
         for (const p of d.processes.filter((p) => p.group !== "other").sort((a, b) => b.rssMb + b.swapMb - (a.rssMb + a.swapMb))) {
@@ -1572,18 +1599,18 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
             label: `${p.label}${p.project ? ` · ${p.project}` : ""}`,
             sub: `pid ${p.pid}${p.ageH ? ` · ${p.ageH}h` : ""}`,
             mb: p.rssMb + p.swapMb, locked: p.protected || !canAct,
-            lockReason: !canAct ? "Nur Lesen" : "Systemdienst",
-            section: GROUP_LABEL[p.group] ?? p.group,
+            lockReason: !canAct ? t("common.readOnly") : t("host.lockSystemService"),
+            section: groupLabel(p.group),
           })
         }
       } else {
         for (const c of d.docker) {
           list.push({
             host, kind: c.running ? "docker" : "docker-start", ref: c.id, name: c.name,
-            label: c.name, sub: c.running ? `läuft · ${c.status ?? ""}` : `gestoppt`,
+            label: c.name, sub: c.running ? t("host.containerRunningSub", { status: c.status ?? "" }) : t("common.stopped"),
             mb: 0, locked: c.protected || !canAct,
-            lockReason: !canAct ? "Nur Lesen" : "geschützt",
-            section: "Docker-Container",
+            lockReason: !canAct ? t("common.readOnly") : t("common.protected"),
+            section: t("host.dockerSection"),
           })
         }
         for (const p of d.processes) {
@@ -1591,22 +1618,19 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
             host, kind: "proc", ref: p.pid, label: p.name,
             sub: p.cmd && p.cmd !== p.name ? `pid ${p.pid} · ${p.cmd}` : `pid ${p.pid}`,
             mb: p.rssMb + p.swapMb, locked: p.protected || !canAct,
-            lockReason: !canAct ? "Nur Lesen" : host === "ds" ? "Synology-Dienst" : "Systemdienst",
-            section: GROUP_LABEL[p.group] ?? p.group,
+            lockReason: !canAct ? t("common.readOnly") : host === "ds" ? t("host.lockSynologyService") : t("host.lockSystemService"),
+            section: groupLabel(p.group),
           })
         }
       }
       setCands(list)
     } catch (e) {
-      setErr(e instanceof SessionExpired ? "Sitzung abgelaufen — neu anmelden" : e instanceof Error ? e.message : "Fehler")
+      setErr(e instanceof SessionExpired ? t("auth.sessionExpiredLogin") : e instanceof Error ? e.message : t("common.error"))
     } finally { setBusy(false) }
-  }, [host])
+  }, [host, groupLabel, intlLocale, t])
 
   useEffect(() => { load() }, [load, endpointEpoch])
 
-  // Nach Gruppen bündeln, größte Gruppe zuerst. Eine Liste mit 99
-  // Einträgen ist am Telefon nicht bedienbar; gebündelt sind es sechs
-  // Zeilen, die man einzeln aufklappt.
   const sections = Object.entries(
     (cands ?? []).reduce<Record<string, Candidate[]>>((acc, c) => {
       (acc[c.section] ??= []).push(c)
@@ -1621,15 +1645,12 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
 
   const doAct = async () => {
     setBusy(true); setConfirm(false); setErr("")
-    // Zurücksetzen, sonst steht beim zweiten Lauf noch der Fortschritt
-    // des ersten.
     setFortschritt({ fertig: 0, gesamt: chosen.length, aktuell: "", ok: 0, fehl: 0, nachmessen: false })
     try {
       const r = await api.actStream(
         chosen.map(({ host, kind, ref, name, owner, sock, label, mb }) =>
           ({ host, kind, ref, name, owner, sock, label, mb })),
         (f) => setFortschritt((vorher) => {
-          // Rückfall, falls eine Meldung vor dem ersten Setzen eintrifft.
           const p = vorher ?? { fertig: 0, gesamt: 0, aktuell: "", ok: 0, fehl: 0, nachmessen: false }
           if (f.typ === "start") return { ...p, gesamt: f.gesamt }
           if (f.typ === "start-ziel") return { ...p, aktuell: f.label }
@@ -1644,7 +1665,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
         })
       )
       setResult(r); setSel(new Set()); await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : "Fehler") }
+    } catch (e) { setErr(e instanceof Error ? e.message : t("common.error")) }
     finally { setBusy(false); setFortschritt(null) }
   }
 
@@ -1658,7 +1679,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
               {[
                 meta.model || meta.os,
                 meta.arch,
-                meta.uptimeSec ? `Uptime ${fmtHostUptime(meta.uptimeSec)}` : "",
+                meta.uptimeSec ? t("host.uptime", { uptime: fmtHostUptime(meta.uptimeSec) }) : "",
               ].filter(Boolean).join(" · ")}
             </p>
           )}
@@ -1666,15 +1687,15 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
         <div className="flex flex-wrap gap-1">
           {endpoint && !endpoint.lockedOff && (
             <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-              <SlidersHorizontal /> Modul
+              <SlidersHorizontal /> {t("common.module")}
             </Button>
           )}
           {endpoint?.kind !== "windows" && (
             <Button variant="ghost" size="sm" onClick={() => onDisk(rootDir)}>
-              <Folder /> Dateien
+              <Folder /> {t("host.files")}
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy}>
+          <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy} aria-label={t("overview.refresh")}>
             <RefreshCw className={cn(busy && "animate-spin")} />
           </Button>
         </div>
@@ -1702,7 +1723,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       {!allowActions && (
         <Card>
           <CardContent className="pt-4 text-xs text-muted-foreground">
-            Schreibgeschützt: Prozesse und Container dürfen für diesen Endpunkt nicht gesteuert werden (änderbar unter <strong>Modul</strong>).
+            {t("host.readOnlyBanner")} <strong>{t("common.module")}</strong>).
           </CardContent>
         </Card>
       )}
@@ -1712,12 +1733,12 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
           <CardContent className="flex gap-2 pt-4 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0 text-error" />
             <div>
-              <div className="font-medium">Stromversorgung / Throttling aktiv ({meta.throttled.raw})</div>
+              <div className="font-medium">{t("host.throttledTitle", { raw: meta.throttled.raw })}</div>
               <div className="text-xs text-muted-foreground">
                 {[
-                  meta.throttled.undervoltageNow && "Unterspannung erkannt (Netzteil zu schwach)",
-                  meta.throttled.throttledNow && "CPU aktuell gedrosselt",
-                  meta.throttled.freqCappedNow && "Takt begrenzt",
+                  meta.throttled.undervoltageNow && t("host.undervoltageNow"),
+                  meta.throttled.throttledNow && t("host.throttledNow"),
+                  meta.throttled.freqCappedNow && t("host.freqCappedNow"),
                 ].filter(Boolean).join(" · ")}
               </div>
             </div>
@@ -1728,7 +1749,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       {failedUnits.length > 0 && (
         <CollapsibleCard
           id={`host.${host}.failed`}
-          title={<><AlertTriangle className="h-4 w-4 text-warning" />Fehlerhafte Dienste<Badge variant="warn">{failedUnits.length}</Badge></>}
+          title={<><AlertTriangle className="h-4 w-4 text-warning" />{t("host.failedUnits")}<Badge variant="warn">{failedUnits.length}</Badge></>}
           contentClassName="space-y-1"
         >
           {failedUnits.map((u) => (
@@ -1748,11 +1769,11 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       {mem && (
         <CollapsibleCard
           id={`host.${host}.mem`}
-          title="Auslastung"
+          title={t("host.utilization")}
           contentClassName="space-y-2.5"
         >
-          <Meter label="RAM" usedMb={mem.ramUsedMb} totalMb={mem.ramTotalMb} warn={75} crit={90} />
-          <Meter label="Swap" usedMb={mem.swapUsedMb} totalMb={mem.swapTotalMb} warn={50} crit={80} />
+          <Meter label={t("common.ram")} usedMb={mem.ramUsedMb} totalMb={mem.ramTotalMb} warn={75} crit={90} />
+          <Meter label={t("common.swap")} usedMb={mem.swapUsedMb} totalMb={mem.swapTotalMb} warn={50} crit={80} />
           {volumes.map((v) => (
             <Meter key={v.mount} label={mountLabel(v.mount)} hint={v.mount} usedMb={v.usedMb} totalMb={v.totalMb} warn={80} crit={92} />
           ))}
@@ -1762,24 +1783,24 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       {groups && (
         <CollapsibleCard
           id={`host.${host}.swap`}
-          title="Swap-Aufteilung"
-          description="Die Summe muss aufgehen — sonst fehlt eine Gruppe."
+          title={t("host.swapBreakdown")}
+          description={t("host.swapBreakdownDesc")}
           contentClassName="space-y-1"
         >
           {Object.entries(groups).sort((a, b) => b[1].swapMb - a[1].swapMb).map(([k, g]) => (
             <div key={k} className="flex justify-between text-xs tabular-nums">
-              <span className="text-muted-foreground">{GROUP_LABEL[k] ?? k}</span>
-              <span className="font-medium">{fmtMb(g.swapMb)} <span className="text-muted-foreground">· {g.count}×</span></span>
+              <span className="text-muted-foreground">{groupLabel(k)}</span>
+              <span className="font-medium">{fmtMb(g.swapMb, intlLocale)} <span className="text-muted-foreground">· {g.count}×</span></span>
             </div>
           ))}
           {unassigned && (
             <div className="flex justify-between border-t pt-1 text-xs tabular-nums">
-              <span className="text-muted-foreground">nicht zugeordnet</span>
+              <span className="text-muted-foreground">{t("host.unassigned")}</span>
               <span className={cn("font-medium",
                 unassigned.mb < 0 || unassigned.pct > 15 ? "text-error" : "text-muted-foreground")}>
-                {fmtMb(unassigned.mb)} ({unassigned.pct}%)
-                {unassigned.mb < 0 && " — doppelt gezählt"}
-                {unassigned.pct > 15 && " — Gruppe fehlt"}
+                {fmtMb(unassigned.mb, intlLocale)} ({unassigned.pct}%)
+                {unassigned.mb < 0 && t("host.doubleCounted")}
+                {unassigned.pct > 15 && t("host.groupMissing")}
               </span>
             </div>
           )}
@@ -1789,8 +1810,8 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       {finds.length > 0 && (
         <CollapsibleCard
           id={`host.${host}.findings`}
-          title={<><Wrench className="h-4 w-4" />Befunde<Badge variant="secondary">{finds.length}</Badge></>}
-          description="Auffälligkeiten, die keine Balkenanzeige zeigt — jede mit gemessener Zahl."
+          title={<><Wrench className="h-4 w-4" />{t("host.findingsTitle")}<Badge variant="secondary">{finds.length}</Badge></>}
+          description={t("host.findingsDesc")}
           contentClassName="space-y-2"
         >
           {maintainMsg && (
@@ -1806,31 +1827,28 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
                 <div className="text-sm font-medium">{f.title}</div>
                 <div className="mt-0.5 text-xs leading-snug text-muted-foreground">{f.detail}</div>
                 <div className="mt-1.5 flex flex-wrap gap-2">
-                  {/* Ein Befund ohne Handlungsmöglichkeit ist nur eine
-                      Beschwerde. Wo es einen Weg gibt, steht er hier. */}
                   {f.action && (
                     <Button size="sm" variant="outline" onClick={() => {
-                      const t = f.action!
-                      setSel(new Set([`${t.host}:${t.kind}:${t.ref}`]))
+                      const target = f.action!
+                      setSel(new Set([`${target.host}:${target.kind}:${target.ref}`]))
                       setConfirm(true)
-                    }}>Beenden</Button>
+                    }}>{t("host.terminate")}</Button>
                   )}
                   {f.fix && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
                       setBusy(true); setMaintainMsg("")
                       try {
                         const r = await api.maintain(f.fix!.kind)
-                        // Nachgemessen berichten, nicht "erledigt" behaupten.
-                        setMaintainMsg(r.ok ? `Erledigt: ${r.reason}` : `Nichts geändert: ${r.reason}`)
+                        setMaintainMsg(r.ok ? t("host.doneReason", { reason: r.reason }) : t("host.unchangedReason", { reason: r.reason }))
                         await load()
                       } catch (e) {
-                        setMaintainMsg(e instanceof Error ? e.message : "Fehler")
+                        setMaintainMsg(e instanceof Error ? e.message : t("common.error"))
                       } finally { setBusy(false) }
                     }}>{f.fix.label}</Button>
                   )}
                   {f.browse && (
                     <Button size="sm" variant="ghost" onClick={() => onDisk(f.browse!)}>
-                      <Folder />Ansehen
+                      <Folder />{t("host.view")}
                     </Button>
                   )}
                 </div>
@@ -1844,22 +1862,20 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
 
       <CollapsibleCard
         id={`host.${host}.free`}
-        title="Speicher freigeben"
-        description="Container werden gestoppt, nie gelöscht — Images und Volumes bleiben, ein Klick startet sie wieder. Prozesse werden beendet. Gesperrtes ist nicht wählbar."
+        title={t("host.freeMemoryTitle")}
+        description={t("host.freeMemoryDesc")}
         contentClassName="space-y-2"
       >
           {!cands ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" />
-            : cands.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Nichts gefunden.</p>
+            : cands.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">{t("host.nothingFound")}</p>
             : sections.map(([section, items]) => {
                 const open = expanded.has(section)
                 const free = items.filter((c) => !c.locked)
                 const allOn = free.length > 0 && free.every((c) => sel.has(key(c)))
-                const sum = items.reduce((a, c) => a + c.mb, 0)
+                const sectionSum = items.reduce((a, c) => a + c.mb, 0)
                 return (
                   <div key={section} className="rounded-lg border">
                     <div className="flex items-center gap-2 px-2 py-2">
-                      {/* Gruppenweise an/aus. Ohne das tippt man bei 48
-                          Containern achtundvierzig Mal einzeln. */}
                       <Checkbox
                         checked={allOn}
                         disabled={free.length === 0}
@@ -1868,7 +1884,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
                           for (const c of free) allOn ? n.delete(key(c)) : n.add(key(c))
                           setSel(n)
                         }}
-                        aria-label={`${section} alle`}
+                        aria-label={t("host.sectionAllLabel", { section })}
                       />
                       <button className="flex min-w-0 flex-1 items-center gap-2 text-left"
                         onClick={() => {
@@ -1876,7 +1892,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
                         }}>
                         <span className="truncate text-sm font-medium">{section}</span>
                         <Badge variant="secondary" className="shrink-0">{items.length}</Badge>
-                        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(sum)}</span>
+                        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(sectionSum, intlLocale)}</span>
                         <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
                       </button>
                     </div>
@@ -1896,12 +1912,12 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
                               <div className="min-w-0 flex-1">
                                 <div className="truncate font-medium">{c.label}</div>
                                 <div className="truncate text-xs text-muted-foreground">
-                                  {c.locked ? `gesperrt — ${c.lockReason}` : c.sub}
+                                  {c.locked ? t("host.lockedReason", { reason: c.lockReason || "" }) : c.sub}
                                 </div>
                               </div>
                               {c.kind === "docker-start"
-                                ? <Badge variant="secondary"><Play className="mr-1 h-3 w-3" />starten</Badge>
-                                : c.mb > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(c.mb)}</span>}
+                                ? <Badge variant="secondary"><Play className="mr-1 h-3 w-3" />{t("common.start")}</Badge>
+                                : c.mb > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(c.mb, intlLocale)}</span>}
                             </label>
                           )
                         })}
@@ -1912,26 +1928,18 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
               })}
       </CollapsibleCard>
 
-      {/* Fortschrittsleiste. Sie ersetzt waehrend des Laufs die
-          Auswahlleiste — und ist der Grund, warum diese Bedingung nicht
-          an `chosen` haengt: die Auswahl wird beim Start geleert, die
-          Anzeige muss aber genau dann stehenbleiben.
-
-          Angezeigt wird der NAME des Ziels, an dem gerade gearbeitet
-          wird, nicht nur eine Zahl: ein Container kann 30 s zum Stoppen
-          brauchen, und in der Zeit soll sichtbar sein, dass es an ihm
-          liegt und nicht an der Verbindung. */}
       {fortschritt && (
         <div className="safe-x safe-bottom fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 backdrop-blur">
           <div className="mx-auto max-w-3xl space-y-2">
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="font-medium">
                 {fortschritt.nachmessen
-                  ? "Speicher wird nachgemessen …"
-                  : `${fortschritt.fertig} von ${fortschritt.gesamt} erledigt`}
+                  ? t("host.measuringMemory")
+                  : t("host.progressDone", { done: fortschritt.fertig, total: fortschritt.gesamt })}
               </span>
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {fortschritt.ok} ok{fortschritt.fehl > 0 && <span className="text-error"> · {fortschritt.fehl} fehl</span>}
+                {t("host.progressOk", { count: fortschritt.ok })}
+                {fortschritt.fehl > 0 && <span className="text-error">{t("host.progressFail", { count: fortschritt.fehl })}</span>}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
@@ -1954,18 +1962,12 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
         <div className="safe-x safe-bottom fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center gap-3">
             <div className="flex-1 text-sm">
-              <div className="font-medium">{chosen.length} ausgewählt</div>
-              <div className="text-xs text-muted-foreground">geschätzt {fmtMb(sum)}</div>
+              <div className="font-medium">{t("host.selectedCount", { count: chosen.length })}</div>
+              <div className="text-xs text-muted-foreground">{t("host.estimatedSize", { size: fmtMb(sum, intlLocale) })}</div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setSel(new Set())}>Verwerfen</Button>
-            {/* Bewusst KEINE Mülltonne: der Knopf stoppt Container und
-                beendet Prozesse — gelöscht wird nirgends. Ein Symbol,
-                das mehr verspricht als der Code hält, ist schlimmer als
-                keins; hier führte es zur Rückfrage, ob Container beim
-                "Ausführen" verschwinden. Das Quadrat ist das übliche
-                Stopp-Zeichen und deckt beide Fälle. */}
+            <Button variant="outline" size="sm" onClick={() => setSel(new Set())}>{t("host.discard")}</Button>
             <Button variant="destructive" size="sm" onClick={() => setConfirm(true)} disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" /> : <Square />} Stoppen & beenden
+              {busy ? <Loader2 className="animate-spin" /> : <Square />} {t("host.stopAndTerminate")}
             </Button>
           </div>
         </div>
@@ -1974,24 +1976,22 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Wirklich stoppen?</DialogTitle>
+            <DialogTitle>{t("host.confirmStopTitle")}</DialogTitle>
             <DialogDescription>
-              {chosen.length} Einträge, geschätzt {fmtMb(sum)}. Container werden gestoppt (nicht gelöscht),
-              Prozesse mit TERM beendet und erst danach hart. Gestoppte Container lassen sich
-              hier wieder starten — Images und Volumes bleiben unangetastet.
+              {t("host.confirmStopDesc", { count: chosen.length, size: fmtMb(sum, intlLocale) })}
             </DialogDescription>
           </DialogHeader>
           <ul className="max-h-56 space-y-1 overflow-y-auto text-sm">
             {chosen.map((c) => (
               <li key={key(c)} className="flex justify-between gap-2">
                 <span className="truncate">{c.label}</span>
-                <span className="shrink-0 text-muted-foreground">{fmtMb(c.mb)}</span>
+                <span className="shrink-0 text-muted-foreground">{fmtMb(c.mb, intlLocale)}</span>
               </li>
             ))}
           </ul>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setConfirm(false)}>Abbrechen</Button>
-            <Button variant="destructive" onClick={doAct}>Ja, stoppen</Button>
+            <Button variant="outline" onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
+            <Button variant="destructive" onClick={doAct}>{t("host.confirmStopAction")}</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -2001,42 +2001,37 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
   )
 }
 
-// Ergebnis: gemessen, nicht gerechnet.
-//
-// Die geschätzte Ersparnis aus der Auswahl beantwortet NICHT die Frage
-// "hat es gewirkt?" — der Kernel gibt Swap verzögert frei, und andere
-// Prozesse belegen ihn nebenher weiter. Deshalb beide Zahlen: erwartet
-// und tatsächlich. Weichen sie stark ab, ist das ein Befund.
 function ResultDialog({ result, onClose }: { result: Awaited<ReturnType<typeof api.act>> | null; onClose: () => void }) {
+  const { t, intlLocale } = useI18n()
   if (!result) return null
   const freed = result.freedSwapMb ?? 0
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{result.ok} erledigt, {result.failed} fehlgeschlagen</DialogTitle>
-          <DialogDescription>Nachgemessen, nicht hochgerechnet.</DialogDescription>
+          <DialogTitle>{t("host.resultTitle", { ok: result.ok, failed: result.failed })}</DialogTitle>
+          <DialogDescription>{t("host.resultDesc")}</DialogDescription>
         </DialogHeader>
         {result.before && result.after && (
           <div className="space-y-1 rounded-lg bg-secondary/50 p-3 text-sm tabular-nums">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Swap</span>
-              <span>{fmtMb(result.before.swapUsedMb)} → {fmtMb(result.after.swapUsedMb)}{" "}
+              <span className="text-muted-foreground">{t("common.swap")}</span>
+              <span>{fmtMb(result.before.swapUsedMb, intlLocale)} → {fmtMb(result.after.swapUsedMb, intlLocale)}{" "}
                 <span className={cn("font-medium", freed > 0 ? "text-success" : "text-warning")}>
-                  ({freed > 0 ? "−" : "+"}{fmtMb(Math.abs(freed))})
+                  ({freed > 0 ? "−" : "+"}{fmtMb(Math.abs(freed), intlLocale)})
                 </span>
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">RAM</span>
-              <span>{fmtMb(result.before.ramUsedMb)} → {fmtMb(result.after.ramUsedMb)}</span>
+              <span className="text-muted-foreground">{t("common.ram")}</span>
+              <span>{fmtMb(result.before.ramUsedMb, intlLocale)} → {fmtMb(result.after.ramUsedMb, intlLocale)}</span>
             </div>
           </div>
         )}
         <ul className="max-h-64 space-y-1.5 overflow-y-auto text-sm">
           {result.results.map((r: ActResult, i: number) => (
             <li key={i} className="flex items-start gap-2">
-              <Badge variant={r.ok ? "ok" : "destructive"} className="mt-0.5 shrink-0">{r.ok ? "ok" : "fehl"}</Badge>
+              <Badge variant={r.ok ? "ok" : "destructive"} className="mt-0.5 shrink-0">{r.ok ? t("common.ok") : t("common.failed")}</Badge>
               <div className="min-w-0">
                 <div className="truncate">{r.label ?? String(r.ref)}</div>
                 <div className="text-xs text-muted-foreground">{r.reason}</div>
@@ -2044,14 +2039,14 @@ function ResultDialog({ result, onClose }: { result: Awaited<ReturnType<typeof a
             </li>
           ))}
         </ul>
-        <Button onClick={onClose}>Schließen</Button>
+        <Button onClick={onClose}>{t("common.close")}</Button>
       </DialogContent>
     </Dialog>
   )
 }
 
-// ── Dateibrowser ─────────────────────────────────────────────────────
 function DiskBrowser({ host, dir, onNav }: { host: string; dir: string; onNav: (d: string) => void }) {
+  const { t, intlLocale } = useI18n()
   const [data, setData] = useState<Awaited<ReturnType<typeof api.disk>> | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -2065,19 +2060,19 @@ function DiskBrowser({ host, dir, onNav }: { host: string; dir: string; onNav: (
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-lg font-semibold">Dateien</h1>
+        <h1 className="text-lg font-semibold">{t("disk.title")}</h1>
         <p className="truncate font-mono text-xs text-muted-foreground">{dir}</p>
       </div>
       <div className="flex gap-2">
         <Button variant="outline" size="sm" onClick={() => onNav(dir.replace(/\/[^/]+\/?$/, "") || "/")}
           disabled={dir === "/"}>
-          <ArrowLeft /> Hoch
+          <ArrowLeft /> {t("disk.up")}
         </Button>
       </div>
 
       {busy && (
         <Card><CardContent className="flex items-center gap-2 pt-4 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> messe … (große Bäume dauern)
+          <Loader2 className="h-4 w-4 animate-spin" /> {t("disk.measuring")}
         </CardContent></Card>
       )}
 
@@ -2089,21 +2084,21 @@ function DiskBrowser({ host, dir, onNav }: { host: string; dir: string; onNav: (
         <>
           <CollapsibleCard
             id={`disk.${host}.dirs`}
-            title={`Ordner (${data.dirs.length})`}
+            title={t("disk.dirsTitle", { count: data.dirs.length })}
             contentClassName="space-y-1"
           >
-            {data.dirs.length === 0 && <p className="text-sm text-muted-foreground">Keine Unterverzeichnisse.</p>}
+            {data.dirs.length === 0 && <p className="text-sm text-muted-foreground">{t("disk.noSubdirs")}</p>}
             {data.dirs.map((d) => (
               <button key={d.path} onClick={() => onNav(d.path)}
                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent/50">
                 <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                {d.timedOut ? <Badge variant="warn" className="shrink-0">nicht gemessen</Badge> : (
+                {d.timedOut ? <Badge variant="warn" className="shrink-0">{t("disk.notMeasured")}</Badge> : (
                   <>
                     <div className="hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-secondary sm:block">
                       <div className="h-full bg-brand" style={{ width: `${((d.mb ?? 0) / max) * 100}%` }} />
                     </div>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(d.mb)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(d.mb, intlLocale)}</span>
                   </>
                 )}
               </button>
@@ -2112,13 +2107,13 @@ function DiskBrowser({ host, dir, onNav }: { host: string; dir: string; onNav: (
           {data.files.length > 0 && (
             <CollapsibleCard
               id={`disk.${host}.files`}
-              title={<><FileWarning className="h-4 w-4" />Große Dateien hier</>}
+              title={<><FileWarning className="h-4 w-4" />{t("disk.largeFilesTitle")}</>}
               contentClassName="space-y-1"
             >
               {data.files.map((f) => (
                 <div key={f.name} className="flex justify-between gap-2 text-sm">
                   <span className="truncate font-mono text-xs">{f.name}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(f.mb)}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtMb(f.mb, intlLocale)}</span>
                 </div>
               ))}
             </CollapsibleCard>

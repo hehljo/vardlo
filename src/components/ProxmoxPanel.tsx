@@ -8,6 +8,7 @@ import {
   type ProxmoxStatusResponse,
   type ProxmoxTileData,
 } from "@/lib/api"
+import { useI18n } from "@/i18n/core"
 import { cn } from "@/lib/utils"
 import { BRAND } from "@/lib/brand"
 import { CollapsibleCard } from "@/components/CollapsibleCard"
@@ -51,6 +52,7 @@ export function ProxmoxTile({
   onOpen: () => void
   disabled?: boolean
 }) {
+  const { t } = useI18n()
   const down = !tile.reachable
   return (
     <Card
@@ -60,10 +62,10 @@ export function ProxmoxTile({
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
           <Boxes className="h-4 w-4" />
-          <span>Proxmox</span>
+          <span>{t("proxmox.title")}</span>
           {tile.summary && (
             <Badge variant={tile.summary.running > 0 ? "ok" : "secondary"} className="tabular-nums">
-              {tile.summary.running}/{tile.summary.total} aktiv
+              {t("proxmox.summaryActive", { running: tile.summary.running, total: tile.summary.total })}
             </Badge>
           )}
           <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
@@ -77,7 +79,7 @@ export function ProxmoxTile({
           <div className="flex gap-2 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-error" />
             <div>
-              <div className="font-medium text-error">Nicht erreichbar</div>
+              <div className="font-medium text-error">{t("common.unreachable")}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">{tile.error}</div>
             </div>
           </div>
@@ -85,20 +87,20 @@ export function ProxmoxTile({
           <>
             {tile.mem && (
               <>
-                <Meter label="RAM" usedMb={tile.mem.ramUsedMb} totalMb={tile.mem.ramTotalMb} warn={75} crit={90} />
+                <Meter label={t("common.ram")} usedMb={tile.mem.ramUsedMb} totalMb={tile.mem.ramTotalMb} warn={75} crit={90} />
                 {tile.mem.swapTotalMb > 0 && (
-                  <Meter label="Swap" usedMb={tile.mem.swapUsedMb} totalMb={tile.mem.swapTotalMb} warn={50} crit={80} />
+                  <Meter label={t("common.swap")} usedMb={tile.mem.swapUsedMb} totalMb={tile.mem.swapTotalMb} warn={50} crit={80} />
                 )}
               </>
             )}
             {tile.cpu && (
               <Meter
-                label={`CPU (${tile.cpu.cores}×)`}
+                label={`${t("common.cpu")} (${tile.cpu.cores}×)`}
                 usedMb={tile.cpu.busyPct ?? 0}
                 totalMb={100}
                 warn={75}
                 crit={90}
-                hint={`Load ${tile.cpu.load1.toFixed(2)}`}
+                hint={t("proxmox.loadHint", { load: tile.cpu.load1.toFixed(2) })}
                 unit="percent"
               />
             )}
@@ -121,6 +123,7 @@ export function ProxmoxTile({
 }
 
 export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<AddonState>) => void }) {
+  const { t, intlLocale } = useI18n()
   const [data, setData] = useState<ProxmoxStatusResponse | null>(null)
   const [filter, setFilter] = useState<"all" | "running" | "stopped">("all")
   const [busy, setBusy] = useState(true)
@@ -142,11 +145,11 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
       const res = await api.proxmox(force)
       setData(res)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Abruf fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("common.fetchFailed"))
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     let active = true
@@ -155,7 +158,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
         if (active) setData(res)
       })
       .catch((e) => {
-        if (active) setErr(e instanceof Error ? e.message : "Abruf fehlgeschlagen")
+        if (active) setErr(e instanceof Error ? e.message : t("common.fetchFailed"))
       })
       .finally(() => {
         if (active) setBusy(false)
@@ -163,7 +166,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
     return () => {
       active = false
     }
-  }, [])
+  }, [t])
 
   const runGuestAction = async () => {
     if (!pendingAction) return
@@ -178,12 +181,16 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
         action,
         name: guest.name,
       })
-      const verb = { start: "gestartet", shutdown: "heruntergefahren", reboot: "neu gestartet" }[action]
+      const verb = {
+        start: t("proxmox.verbStart"),
+        shutdown: t("proxmox.verbShutdown"),
+        reboot: t("proxmox.verbReboot"),
+      }[action]
       setPendingAction(null)
-      notify(`${guest.name} (${guest.vmid}) ${verb}`)
+      notify(t("proxmox.guestNotice", { name: guest.name, vmid: guest.vmid, verb }))
       await load(true)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Aktion fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("common.actionFailed"))
       setPendingAction(null)
     } finally {
       setActing(false)
@@ -200,17 +207,17 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold">Proxmox</h1>
+          <h1 className="text-lg font-semibold">{t("proxmox.title")}</h1>
           <p className="text-xs text-muted-foreground">
-            {data?.pveHost ? `${data.pveHost}${data.pveVersion ? ` · ${data.pveVersion}` : ""}` : "Virtualisierung & Container-Host"}
+            {data?.pveHost ? `${data.pveHost}${data.pveVersion ? ` · ${data.pveVersion}` : ""}` : t("proxmox.subtitleFallback")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-            <SlidersHorizontal /> Modul
+            <SlidersHorizontal /> {t("common.module")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy}>
-            <RefreshCw className={cn(busy && "animate-spin")} /> Live
+            <RefreshCw className={cn(busy && "animate-spin")} /> {t("common.live")}
           </Button>
         </div>
       </div>
@@ -226,7 +233,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
         <Card className="border-error/40">
           <CardContent className="flex gap-2 pt-4 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0 text-error" />
-            {err || data?.error || "Proxmox nicht erreichbar"}
+            {err || data?.error || t("proxmox.unreachable")}
           </CardContent>
         </Card>
       )}
@@ -235,11 +242,11 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
         <Card>
           <CardContent className="space-y-3 pt-4">
             <p className="text-sm text-muted-foreground">
-              Das Proxmox-Modul ist aktuell deaktiviert.
+              {t("proxmox.disabled")}
             </p>
             {!data.lockedOff && (
               <Button size="sm" onClick={() => setSettingsOpen(true)}>
-                <SlidersHorizontal /> Proxmox konfigurieren
+                <SlidersHorizontal /> {t("proxmox.configure")}
               </Button>
             )}
           </CardContent>
@@ -255,25 +262,25 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
               contentClassName="space-y-2.5"
               title={(
                 <>
-                  <Cpu className="h-4 w-4" /> Node {data.nodes?.[0]?.node || "pve"}
+                  <Cpu className="h-4 w-4" /> {t("proxmox.nodeTitle", { node: data.nodes?.[0]?.node || "pve" })}
                   {data.nodes?.[0]?.uptimeSec ? (
-                    <Badge variant="outline">Laufzeit {fmtUptime(data.nodes[0].uptimeSec)}</Badge>
+                    <Badge variant="outline">{t("proxmox.uptimeBadge", { uptime: fmtUptime(data.nodes[0].uptimeSec) })}</Badge>
                   ) : null}
                 </>
               )}
             >
-              <Meter label="RAM" usedMb={data.mem.ramUsedMb} totalMb={data.mem.ramTotalMb} warn={75} crit={90} />
+              <Meter label={t("common.ram")} usedMb={data.mem.ramUsedMb} totalMb={data.mem.ramTotalMb} warn={75} crit={90} />
               {data.mem.swapTotalMb > 0 && (
-                <Meter label="Swap" usedMb={data.mem.swapUsedMb} totalMb={data.mem.swapTotalMb} warn={50} crit={80} />
+                <Meter label={t("common.swap")} usedMb={data.mem.swapUsedMb} totalMb={data.mem.swapTotalMb} warn={50} crit={80} />
               )}
               {data.cpu && (
                 <Meter
-                  label={`CPU (${data.cpu.cores} Kerne)`}
+                  label={t("proxmox.cpuCores", { cores: data.cpu.cores })}
                   usedMb={data.cpu.busyPct ?? 0}
                   totalMb={100}
                   warn={75}
                   crit={90}
-                  hint={`Load ${data.cpu.load1.toFixed(2)} / ${data.cpu.load5.toFixed(2)}`}
+                  hint={`${t("proxmox.loadHint", { load: data.cpu.load1.toFixed(2) })} / ${data.cpu.load5.toFixed(2)}`}
                   unit="percent"
                 />
               )}
@@ -285,13 +292,13 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
               id="pve.storages"
               headerClassName="pb-2"
               contentClassName="space-y-2.5"
-              title={<><HardDrive className="h-4 w-4" /> Speicher ({data.storages!.length})</>}
+              title={<><HardDrive className="h-4 w-4" /> {t("proxmox.storagesTitle", { count: data.storages!.length })}</>}
             >
               {data.storages!.map((st) => (
                 <Meter
                   key={st.id}
                   label={st.storage}
-                  hint={`${st.plugin}${st.shared ? " · geteilt" : ""}`}
+                  hint={`${st.plugin}${st.shared ? t("proxmox.sharedStorage") : ""}`}
                   usedMb={st.usedMb}
                   totalMb={st.totalMb}
                   warn={80}
@@ -304,13 +311,13 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>
-                Alle ({data.summary?.total ?? 0})
+                {t("proxmox.filterAll", { count: data.summary?.total ?? 0 })}
               </Button>
               <Button size="sm" variant={filter === "running" ? "default" : "outline"} onClick={() => setFilter("running")}>
-                Laufend ({data.summary?.running ?? 0})
+                {t("proxmox.filterRunning", { count: data.summary?.running ?? 0 })}
               </Button>
               <Button size="sm" variant={filter === "stopped" ? "default" : "outline"} onClick={() => setFilter("stopped")}>
-                Gestoppt ({data.summary?.stopped ?? 0})
+                {t("proxmox.filterStopped", { count: data.summary?.stopped ?? 0 })}
               </Button>
             </div>
           </div>
@@ -327,7 +334,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                   <>
                     <span className="text-base">{g.name}</span>
                     <Badge variant={g.running ? "ok" : "secondary"}>
-                      {g.running ? "läuft" : "gestoppt"}
+                      {g.running ? t("common.running") : t("common.stopped")}
                     </Badge>
                     <Badge variant="outline" className="font-mono">
                       {g.type.toUpperCase()} {g.vmid}
@@ -351,13 +358,17 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
               >
                 {g.running ? (
                   <div className="grid gap-2.5 sm:grid-cols-3">
-                    <Meter label={`CPU (${g.maxCpu}×)`} usedMb={g.cpuPct} totalMb={100} warn={75} crit={90} unit="percent" />
-                    <Meter label="RAM" usedMb={g.memUsedMb} totalMb={g.memTotalMb} warn={80} crit={92} />
-                    <Meter label="Disk" usedMb={g.diskUsedMb} totalMb={g.diskTotalMb} warn={80} crit={92} />
+                    <Meter label={`${t("common.cpu")} (${g.maxCpu}×)`} usedMb={g.cpuPct} totalMb={100} warn={75} crit={90} unit="percent" />
+                    <Meter label={t("common.ram")} usedMb={g.memUsedMb} totalMb={g.memTotalMb} warn={80} crit={92} />
+                    <Meter label={t("common.disk")} usedMb={g.diskUsedMb} totalMb={g.diskTotalMb} warn={80} crit={92} />
                   </div>
                 ) : (
                   <div className="text-xs text-muted-foreground">
-                    Zugewiesen: {g.maxCpu} vCPU · {fmtMb(g.memTotalMb)} RAM · {fmtMb(g.diskTotalMb)} Disk
+                    {t("proxmox.assigned", {
+                      cpus: g.maxCpu,
+                      ram: fmtMb(g.memTotalMb, intlLocale),
+                      disk: fmtMb(g.diskTotalMb, intlLocale),
+                    })}
                   </div>
                 )}
 
@@ -369,7 +380,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                         variant="outline"
                         onClick={() => setPendingAction({ guest: g, action: "start" })}
                       >
-                        <Play /> Starten
+                        <Play /> {t("proxmox.start")}
                       </Button>
                     ) : (
                       <>
@@ -378,14 +389,14 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                           variant="outline"
                           onClick={() => setPendingAction({ guest: g, action: "reboot" })}
                         >
-                          <RotateCw /> Neustart
+                          <RotateCw /> {t("proxmox.reboot")}
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => setPendingAction({ guest: g, action: "shutdown" })}
                         >
-                          <Power /> Herunterfahren
+                          <Power /> {t("proxmox.shutdown")}
                         </Button>
                       </>
                     )}
@@ -406,22 +417,22 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
               </DialogTitle>
               <DialogDescription>
                 {pendingAction.action === "start"
-                  ? "Soll diese Instanz jetzt auf dem Proxmox-Node gestartet werden?"
+                  ? t("proxmox.confirmStart")
                   : pendingAction.action === "reboot"
-                    ? "Soll diese Instanz sauber neu gestartet werden?"
-                    : "Soll diese Instanz sauber heruntergefahren werden?"}
+                    ? t("proxmox.confirmReboot")
+                    : t("proxmox.confirmShutdown")}
               </DialogDescription>
             </DialogHeader>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setPendingAction(null)} disabled={acting}>
-                Abbrechen
+                {t("common.cancel")}
               </Button>
               <Button
                 variant={pendingAction.action === "shutdown" ? "destructive" : "default"}
                 onClick={runGuestAction}
                 disabled={acting}
               >
-                {acting && <Loader2 className="animate-spin" />} Bestätigen
+                {acting && <Loader2 className="animate-spin" />} {t("common.confirm")}
               </Button>
             </div>
           </DialogContent>
@@ -435,7 +446,7 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
           onSaved={(next) => {
             setSettingsOpen(false)
             onAddonChange({ proxmox: next })
-            notify("Proxmox-Konfiguration gespeichert")
+            notify(t("proxmox.configSaved"))
             void load(true)
           }}
         />
@@ -453,6 +464,7 @@ export function ProxmoxSettingsDialog({
   onOpenChange: (o: boolean) => void
   onSaved: (next: ProxmoxAddonState) => void
 }) {
+  const { t } = useI18n()
   const [enabled, setEnabled] = useState(false)
   const [host, setHost] = useState("")
   const [user, setUser] = useState("root")
@@ -478,7 +490,7 @@ export function ProxmoxSettingsDialog({
         }
       })
       .catch((e) => {
-        if (active) setErr(e instanceof Error ? e.message : "Konnte Einstellungen nicht laden")
+        if (active) setErr(e instanceof Error ? e.message : t("proxmox.loadSettingsFailed"))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -486,7 +498,7 @@ export function ProxmoxSettingsDialog({
     return () => {
       active = false
     }
-  }, [open])
+  }, [open, t])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -496,7 +508,7 @@ export function ProxmoxSettingsDialog({
       const r = await api.proxmoxConfig({ enabled, host, user, allowActions })
       onSaved(r.config)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Speichern fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("common.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -506,9 +518,9 @@ export function ProxmoxSettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Proxmox-Modul konfigurieren</DialogTitle>
+          <DialogTitle>{t("proxmox.settingsTitle")}</DialogTitle>
           <DialogDescription>
-            Verbindet sich bei Abruf per SSH (`pvesh`) mit deinem Proxmox-Node — kein Dauer-Polling.
+            {t("proxmox.settingsDesc")}
           </DialogDescription>
         </DialogHeader>
         {loading ? (
@@ -517,25 +529,25 @@ export function ProxmoxSettingsDialog({
           <form onSubmit={submit} className="space-y-3">
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={enabled} disabled={lockedOff} onCheckedChange={(v) => setEnabled(Boolean(v))} />
-              <span>Proxmox-Modul in {BRAND.brandName} aktivieren</span>
+              <span>{t("proxmox.enableInBrand", { brand: BRAND.brandName })}</span>
             </label>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Host / Tailscale-IP</label>
-              <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder="z.B. 100.64.0.10 oder proxmox" />
+              <label className="text-xs font-medium text-muted-foreground">{t("endpoints.hostLabel")}</label>
+              <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder={t("proxmox.hostPlaceholder")} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">SSH-Benutzer</label>
-              <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="root" />
+              <label className="text-xs font-medium text-muted-foreground">{t("endpoints.sshUserLabel")}</label>
+              <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder={"root"} />
             </div>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={allowActions} onCheckedChange={(v) => setAllowActions(Boolean(v))} />
-              <span>Start / Neustart / Herunterfahren im Browser erlauben</span>
+              <span>{t("proxmox.allowActionsLabel")}</span>
             </label>
             {err && <p className="text-xs text-error">{err}</p>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Abbrechen</Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
               <Button type="submit" disabled={busy || lockedOff}>
-                {busy && <Loader2 className="animate-spin" />} Speichern
+                {busy && <Loader2 className="animate-spin" />} {t("common.save")}
               </Button>
             </div>
           </form>

@@ -47,6 +47,7 @@ Traditional monitoring stacks often fail homelab and VPS setups in two ways: the
 | **Collapsible Detail Cards** | All detail cards (`Running Sessions`, `Findings`, `Node`, `Storage`, `History`, accounts, VMs) persist their open/collapsed state |
 | **Snippet Manager** | Manage commands and prompts with title and code from the header — search, 1-click copy, rename, edit & delete (including auto-seed from [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md)) |
 | **Help & Setup Guide** | Structured help dialog (`?` in header) covering multi-account setup, auth/password reset, endpoints/Proxmox, and layout/PWA with a direct jump to the setup prompt in Snippets |
+| **Multilingual UI (DE/EN)** | Automatic browser/system language detection with instant **System / Deutsch / English** switcher (`DE`/`EN` in header, Modules dialog, and Login/Recovery views) |
 
 ---
 

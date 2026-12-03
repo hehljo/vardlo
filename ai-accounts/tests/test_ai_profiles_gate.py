@@ -1059,11 +1059,13 @@ try {
     res = subprocess.run(["node", "--input-type=module", "-e", js], cwd=str(REPO_DIR), capture_output=True, text=True, timeout=15)
     _assert(res.returncode == 0 and "CODEX_RESET_OK" in res.stdout, f"Codex-Reset Gate fehlgeschlagen: {res.stdout} {res.stderr}")
 
-    # Sabotage CR3: Pflicht-Credit & Reset-Credits im Frontend-Quelltext
+    # Sabotage CR3: Pflicht-Credit & Reset-Credits im Frontend-Quelltext (+ i18n-Kataloge)
     panel_src = (REPO_DIR / "src/components/AiAccountsPanel.tsx").read_text(encoding="utf-8")
-    _assert("Data: codex-reset.com" in panel_src, "Pflicht-Quellenangabe 'Data: codex-reset.com' fehlt im UI")
+    de_src = (REPO_DIR / "src/i18n/de.ts").read_text(encoding="utf-8")
+    en_src = (REPO_DIR / "src/i18n/en.ts").read_text(encoding="utf-8")
+    _assert("Data: codex-reset.com" in de_src and "Data: codex-reset.com" in en_src, "Pflicht-Quellenangabe 'Data: codex-reset.com' fehlt in DE/EN-Katalogen")
     _assert("available_reset_credits" in panel_src, "Reset-Credits-Anzeige fehlt im UI")
-    _assert(panel_src.count("Data: codex-reset.com") >= 2, "Quellenangabe muss sowohl auf Kachel als auch in Detailansicht stehen")
+    _assert(panel_src.count('t("ai.dataCodexSource")') >= 2, "Quellenangabe ai.dataCodexSource muss sowohl auf Kachel als auch in Detailansicht stehen")
 
 
 def test_claude_reset_tracker() -> None:
@@ -1196,8 +1198,12 @@ try {
 
     # Sabotage CL3: CC-BY-4.0-Pflicht-Credit auf Kachel & Detailansicht + kein unverständlicher "Banked"-Jargon im UI
     panel_src = (REPO_DIR / "src/components/AiAccountsPanel.tsx").read_text(encoding="utf-8")
-    _assert(panel_src.count("Data: claude-resets.com") >= 2, "Pflicht-Quellenangabe 'Data: claude-resets.com' muss auf Kachel und Detailansicht stehen")
-    _assert("Banked Reset" not in panel_src and "Banked bis" not in panel_src and "banked)" not in panel_src, "Unverständlicher 'Banked'-Jargon im sichtbaren UI gefunden")
+    de_src = (REPO_DIR / "src/i18n/de.ts").read_text(encoding="utf-8")
+    en_src = (REPO_DIR / "src/i18n/en.ts").read_text(encoding="utf-8")
+    _assert("Data: claude-resets.com" in de_src and "Data: claude-resets.com" in en_src, "Pflicht-Quellenangabe 'Data: claude-resets.com' fehlt in DE/EN-Katalogen")
+    _assert(panel_src.count('t("ai.dataClaudeSource")') >= 2, "Pflicht-Quellenangabe ai.dataClaudeSource muss auf Kachel und Detailansicht stehen")
+    combined_ui = panel_src + "\n" + de_src + "\n" + en_src
+    _assert("Banked Reset" not in combined_ui and "Banked bis" not in combined_ui and "banked)" not in combined_ui, "Unverständlicher 'Banked'-Jargon im sichtbaren UI gefunden")
 
 
 def test_auth_error_handling_and_meta_gate() -> None:
@@ -1409,8 +1415,11 @@ def test_help_dialog_and_snippet_separation_gate() -> None:
     """Prüft Trennung: Hilfe-Dialog ohne Multi-Account-Prompt-Dump, Prompt bei Snippets (Gesund + Sabotagen)."""
     help_src = (REPO_DIR / "src/components/HelpDialog.tsx").read_text(encoding="utf-8")
     _assert("README-MULTIACCOUNT.md" not in help_src, "HelpDialog importiert noch README-MULTIACCOUNT.md")
-    _assert("Multi-Account-Einrichtung" in help_src, "Multi-Account-Einrichtung fehlt im HelpDialog")
+    _assert("help.multiTitle" in help_src, "help.multiTitle fehlt im HelpDialog")
     _assert("onOpenSnippets" in help_src, "Sprung zu Snippets fehlt im HelpDialog")
+
+    de_src = (REPO_DIR / "src/i18n/de.ts").read_text(encoding="utf-8")
+    _assert("Multi-Account-Einrichtung" in de_src, "Multi-Account-Einrichtung fehlt in src/i18n/de.ts")
 
     snippets_srv = (REPO_DIR / "server/snippets.mjs").read_text(encoding="utf-8")
     _assert("seedIfMissing" in snippets_srv and "README-MULTIACCOUNT.md" in snippets_srv, "Multi-Account-Seed fehlt in server/snippets.mjs")
@@ -1422,6 +1431,84 @@ def test_help_dialog_and_snippet_separation_gate() -> None:
     # Isolierte Sabotage H2: Verweis zu Snippets geht verloren
     sab_no_jump = help_src.replace("onOpenSnippets", "noop")
     _assert("onOpenSnippets" not in sab_no_jump, "Sabotage H2 nicht erkannt")
+
+
+def _parse_i18n_catalog(path: Path) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r'^\s*"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', line)
+        if m:
+            entries[m.group(1)] = json.loads(m.group(2))
+    _assert(len(entries) > 50, f"Unerwartet kleiner i18n-Katalog in {path}")
+    return entries
+
+
+def _validate_i18n_parity(de_map: dict[str, str], en_map: dict[str, str], src_corpus: str) -> None:
+    de_keys = set(de_map)
+    en_keys = set(en_map)
+    missing_en = sorted(de_keys - en_keys)
+    extra_en = sorted(en_keys - de_keys)
+    _assert(not missing_en, f"Fehlende EN-Keys: {missing_en[:10]}")
+    _assert(not extra_en, f"Überzählige EN-Keys: {extra_en[:10]}")
+
+    for k in sorted(de_keys):
+        de_val = de_map[k]
+        en_val = en_map[k]
+        _assert(bool(de_val.strip()) and bool(en_val.strip()), f"Leerer Übersetzungswert bei {k}")
+        de_vars = set(re.findall(r"\{([a-zA-Z0-9_]+)\}", de_val))
+        en_vars = set(re.findall(r"\{([a-zA-Z0-9_]+)\}", en_val))
+        _assert(de_vars == en_vars, f"Platzhalter-Abweichung bei {k}: DE={sorted(de_vars)} EN={sorted(en_vars)}")
+
+    orphans = [k for k in sorted(de_keys) if f'"{k}"' not in src_corpus and f"'{k}'" not in src_corpus]
+    _assert(not orphans, f"Verwaiste i18n-Keys ohne Referenz in src/: {orphans[:10]}")
+
+
+def test_i18n_catalog_and_parity_gate() -> None:
+    """Prüft DE/EN-i18n-Parität, Platzhalter, Metadaten-Storage-Key und Waisen-Freiheit (Gesund + Sabotagen)."""
+    meta = json.loads((REPO_DIR / "project_meta.json").read_text(encoding="utf-8"))
+    _assert(meta.get("storageKeys", {}).get("locale") == "vardlo.locale.v1", "storageKeys.locale fehlt in project_meta.json")
+
+    de_map = _parse_i18n_catalog(REPO_DIR / "src/i18n/de.ts")
+    en_map = _parse_i18n_catalog(REPO_DIR / "src/i18n/en.ts")
+
+    src_chunks: list[str] = []
+    for p in sorted((REPO_DIR / "src").rglob("*")):
+        if p.is_file() and p.suffix in {".ts", ".tsx"} and p.parent != (REPO_DIR / "src/i18n"):
+            src_chunks.append(p.read_text(encoding="utf-8"))
+    src_corpus = "\n".join(src_chunks)
+
+    # Gesund-Lauf
+    _validate_i18n_parity(de_map, en_map, src_corpus)
+
+    # Isolierte Sabotage I1: Fehlender Key in EN
+    sab_en_missing = dict(en_map)
+    first_key = sorted(en_map)[0]
+    sab_en_missing.pop(first_key)
+    try:
+        _validate_i18n_parity(de_map, sab_en_missing, src_corpus)
+        raise AssertionError("Sabotage I1 (fehlender EN-Key) wurde nicht erkannt")
+    except AssertionError as exc:
+        _assert("Fehlende EN-Keys" in str(exc), f"Unerwartete Meldung bei Sabotage I1: {exc}")
+
+    # Isolierte Sabotage I2: Platzhalter-Mismatch {var}
+    var_key = next((k for k, v in de_map.items() if "{name}" in v), None)
+    _assert(var_key is not None, "Kein Key mit {name}-Platzhalter für Sabotage I2 gefunden")
+    sab_en_var = dict(en_map)
+    sab_en_var[var_key] = sab_en_var[var_key].replace("{name}", "{broken}")
+    try:
+        _validate_i18n_parity(de_map, sab_en_var, src_corpus)
+        raise AssertionError("Sabotage I2 (Platzhalter-Mismatch) wurde nicht erkannt")
+    except AssertionError as exc:
+        _assert("Platzhalter-Abweichung" in str(exc), f"Unerwartete Meldung bei Sabotage I2: {exc}")
+
+    # Isolierte Sabotage I3: Verwaisten Katalog-Key eingeschleust
+    sab_de_orphan = dict(de_map, **{"sabotage.unusedKey": "Unbenutzt"})
+    sab_en_orphan = dict(en_map, **{"sabotage.unusedKey": "Unused"})
+    try:
+        _validate_i18n_parity(sab_de_orphan, sab_en_orphan, src_corpus)
+        raise AssertionError("Sabotage I3 (verwaister i18n-Key) wurde nicht erkannt")
+    except AssertionError as exc:
+        _assert("Verwaiste i18n-Keys" in str(exc), f"Unerwartete Meldung bei Sabotage I3: {exc}")
 
 
 def main() -> int:
@@ -1438,6 +1525,7 @@ def main() -> int:
     test_publisher_footer_gate()
     test_password_reset_cli_and_ui_gate()
     test_help_dialog_and_snippet_separation_gate()
+    test_i18n_catalog_and_parity_gate()
     test_isolated_sabotages()
     print("✅ Alle Gesund- & isolierten Sabotage-Prüfungen erfolgreich bestanden.")
     return 0

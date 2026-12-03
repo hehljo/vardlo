@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { api, type Snippet } from "@/lib/api"
+import { useI18n } from "@/i18n/core"
 import { copyToClipboard } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Check, Code2, Copy, Loader2, Pencil, Plus, Trash2 } from "lucide-react"
 
 export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { t } = useI18n()
   const [items, setItems] = useState<Snippet[]>([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState("")
@@ -31,7 +33,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         setErr("")
       })
       .catch((e) => {
-        if (active) setErr(e instanceof Error ? e.message : "Snippets konnten nicht geladen werden")
+        if (active) setErr(e instanceof Error ? e.message : t("snippets.loadError"))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -39,7 +41,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     return () => {
       active = false
     }
-  }, [open])
+  }, [open, t])
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -52,7 +54,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setNewCode("")
       setCreating(false)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Speichern fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("common.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -68,7 +70,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setItems((prev) => prev.map((it) => (it.id === editId ? res.snippet : it)))
       setEditId(null)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Ändern fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("snippets.updateFailed"))
     } finally {
       setBusy(false)
     }
@@ -82,7 +84,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setItems((prev) => prev.filter((it) => it.id !== id))
       setConfirmDeleteId(null)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Löschen fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("snippets.deleteFailed"))
     } finally {
       setBusy(false)
     }
@@ -98,10 +100,10 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Code2 className="h-4 w-4" /> Snippets
+            <Code2 className="h-4 w-4" /> {t("snippets.title")}
           </DialogTitle>
           <DialogDescription>
-            Eigene Befehle, Prompts oder Code-Snippets speichern und mit einem Klick kopieren.
+            {t("snippets.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -111,7 +113,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Snippets filtern …"
+                placeholder={t("snippets.filterPlaceholder")}
                 className="min-w-0 flex-1"
               />
             )}
@@ -125,7 +127,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 setErr("")
               }}
             >
-              <Plus className="h-4 w-4" /> Neues Snippet
+              <Plus className="h-4 w-4" /> {t("snippets.newButton")}
             </Button>
           </div>
 
@@ -136,24 +138,24 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Input
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Titel (z. B. Docker Cleanup oder SSH Tunnel)"
+                placeholder={t("snippets.newTitlePlaceholder")}
                 required
                 autoFocus
               />
               <textarea
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value)}
-                placeholder="Code oder Befehl einfügen …"
+                placeholder={t("snippets.newCodePlaceholder")}
                 rows={4}
                 required
                 className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <div className="flex justify-end gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => setCreating(false)}>
-                  Abbrechen
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" size="sm" disabled={busy}>
-                  {busy && <Loader2 className="animate-spin" />} Speichern
+                  {busy && <Loader2 className="animate-spin" />} {t("common.save")}
                 </Button>
               </div>
             </form>
@@ -163,7 +165,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" />
           ) : filtered.length === 0 ? (
             <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">
-              {items.length === 0 ? "Noch keine Snippets gespeichert." : "Keine Treffer für diesen Filter."}
+              {items.length === 0 ? t("snippets.empty") : t("snippets.noMatches")}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -177,7 +179,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                         <Input
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          placeholder="Titel"
+                          placeholder={t("snippets.editTitlePlaceholder")}
                           required
                         />
                         <textarea
@@ -189,10 +191,10 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                         />
                         <div className="flex justify-end gap-2">
                           <Button type="button" size="sm" variant="outline" onClick={() => setEditId(null)}>
-                            Abbrechen
+                            {t("common.cancel")}
                           </Button>
                           <Button type="submit" size="sm" disabled={busy}>
-                            {busy && <Loader2 className="animate-spin" />} Speichern
+                            {busy && <Loader2 className="animate-spin" />} {t("common.save")}
                           </Button>
                         </div>
                       </form>
@@ -205,7 +207,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                               type="button"
                               size="sm"
                               variant="outline"
-                              aria-label={`Snippet ${it.title} kopieren`}
+                              aria-label={t("snippets.copyAria", { title: it.title })}
                               onClick={async () => {
                                 if (await copyToClipboard(it.code)) {
                                   setCopiedId(it.id)
@@ -214,16 +216,16 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                               }}
                             >
                               {copiedId === it.id ? (
-                                <><Check className="h-3.5 w-3.5 text-success" /> Kopiert</>
+                                <><Check className="h-3.5 w-3.5 text-success" /> {t("common.copied")}</>
                               ) : (
-                                <><Copy className="h-3.5 w-3.5" /> Kopieren</>
+                                <><Copy className="h-3.5 w-3.5" /> {t("common.copy")}</>
                               )}
                             </Button>
                             <Button
                               type="button"
                               size="sm"
                               variant="ghost"
-                              aria-label={`Snippet ${it.title} bearbeiten`}
+                              aria-label={t("snippets.editAria", { title: it.title })}
                               onClick={() => {
                                 setEditId(it.id)
                                 setEditTitle(it.title)
@@ -240,10 +242,10 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                                   size="sm"
                                   variant="destructive"
                                   disabled={busy}
-                                  aria-label={`Löschen von ${it.title} bestätigen`}
+                                  aria-label={t("snippets.confirmDeleteAria", { title: it.title })}
                                   onClick={() => void handleDelete(it.id)}
                                 >
-                                  Löschen?
+                                  {t("snippets.confirmDeleteBtn")}
                                 </Button>
                                 <Button
                                   type="button"
@@ -251,7 +253,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                                   variant="ghost"
                                   onClick={() => setConfirmDeleteId(null)}
                                 >
-                                  Nein
+                                  {t("common.no")}
                                 </Button>
                               </>
                             ) : (
@@ -259,7 +261,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                aria-label={`Snippet ${it.title} löschen`}
+                                aria-label={t("snippets.deleteAria", { title: it.title })}
                                 onClick={() => setConfirmDeleteId(it.id)}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -280,7 +282,7 @@ export function SnippetsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
           <div className="flex justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Schließen
+              {t("common.close")}
             </Button>
           </div>
         </div>

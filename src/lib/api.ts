@@ -1,5 +1,44 @@
 // Zugriff aufs Backend. Ein Ort fuer alle Aufrufe, damit ein
 // 401 (Sitzung abgelaufen) nicht an zwoelf Stellen einzeln behandelt wird.
+// Bewusst importfrei gehalten, damit Node-Gates (test_auth_error_handling_and_meta_gate)
+// parseErrorResponse direkt ausführen können; aktive Sprache wird über configureApiLocale injiziert.
+
+type ApiMessageKey =
+  | "auth.noResponse"
+  | "auth.streamAborted"
+  | "auth.sessionExpired"
+  | "auth.rateLimited"
+  | "auth.httpError"
+
+const DEFAULT_API_MESSAGES: Record<ApiMessageKey, string> = {
+  "auth.noResponse": "Keine Antwort vom Server",
+  "auth.streamAborted": "Streaming-Antwort abgebrochen",
+  "auth.sessionExpired": "Sitzung abgelaufen",
+  "auth.rateLimited": "Zu viele Versuche. Bitte kurz warten.",
+  "auth.httpError": "HTTP {status}",
+}
+
+type ApiTranslator = (key: ApiMessageKey, vars?: Record<string, string | number>) => string
+
+let activeApiIntlLocale = "de-DE"
+let activeApiTranslate: ApiTranslator = (key, vars) => {
+  const tpl = DEFAULT_API_MESSAGES[key]
+  if (!vars) return tpl
+  return tpl.replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] == null ? "" : String(vars[k])))
+}
+
+export function configureApiLocale(intlLocale: string, translator: ApiTranslator): void {
+  activeApiIntlLocale = intlLocale
+  activeApiTranslate = translator
+}
+
+function getActiveIntlLocale(): string {
+  return activeApiIntlLocale
+}
+
+function translateApi(key: ApiMessageKey, vars?: Record<string, string | number>): string {
+  return activeApiTranslate(key, vars)
+}
 
 export type Mem = {
   ramTotalMb: number
@@ -530,7 +569,7 @@ async function reqStream(
     body: JSON.stringify({ targets, stream: true }),
   })
   if (!res.ok) throw await parseErrorResponse(res, "/api/act")
-  if (!res.body) throw new Error("Keine Antwort erhalten")
+  if (!res.body) throw new Error(translateApi("auth.noResponse"))
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -560,7 +599,7 @@ async function reqStream(
   // Ohne Schlusszeile ist der Lauf abgebrochen — das darf NICHT als
   // Erfolg durchgehen, sonst meldet die Oberfläche "fertig" für einen
   // Vorgang, der mittendrin abgerissen ist.
-  if (!fertig) throw new Error("Verbindung abgebrochen — Lauf unvollständig")
+  if (!fertig) throw new Error(translateApi("auth.streamAborted"))
   return fertig
 }
 
@@ -571,7 +610,7 @@ const CREDENTIAL_AUTH_PATHS = new Set(["/api/login", "/api/account"])
 export async function parseErrorResponse(res: Response, path: string): Promise<Error> {
   const basePath = path.split("?")[0]
   if (res.status === 401 && !CREDENTIAL_AUTH_PATHS.has(basePath)) {
-    return new SessionExpired("Sitzung abgelaufen")
+    return new SessionExpired(translateApi("auth.sessionExpired"))
   }
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
   const msg = typeof body.error === "string" && body.error.trim()
@@ -579,8 +618,8 @@ export async function parseErrorResponse(res: Response, path: string): Promise<E
     : typeof body.message === "string" && body.message.trim()
       ? body.message.trim()
       : res.status === 429
-        ? "Zu viele Versuche — bitte kurz warten"
-        : `Fehler ${res.status}`
+        ? translateApi("auth.rateLimited")
+        : translateApi("auth.httpError", { status: res.status })
   return new Error(msg)
 }
 
@@ -834,13 +873,13 @@ export const api = {
 // TB-Stufe stand auf der Kachel "6291.2 GB" — technisch richtig, aber
 // niemand liest daraus auf einen Blick "6,1 TB". Und der englische Punkt
 // gehört in einer deutschen Oberfläche nicht in eine Zahl.
-export function fmtMb(mb: number | null | undefined): string {
+export function fmtMb(mb: number | null | undefined, intlLocale: string = getActiveIntlLocale()): string {
   if (mb == null) return "—"
   const a = Math.abs(mb)
-  const de = (n: number, d: number) => n.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d })
-  if (a >= 1024 * 1024) return `${de(mb / 1048576, 1)} TB`
-  if (a >= 1024) return `${de(mb / 1024, 1)} GB`
-  return `${de(Math.round(mb), 0)} MB`
+  const fmt = (n: number, d: number) => n.toLocaleString(intlLocale, { minimumFractionDigits: d, maximumFractionDigits: d })
+  if (a >= 1024 * 1024) return `${fmt(mb / 1048576, 1)} TB`
+  if (a >= 1024) return `${fmt(mb / 1024, 1)} GB`
+  return `${fmt(Math.round(mb), 0)} MB`
 }
 
 // Ampel. Die Schwellen sind bewusst pro Groesse verschieden: 80 % Platte

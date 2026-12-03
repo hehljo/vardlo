@@ -11,6 +11,7 @@ import {
   type ClaudeResetStatus,
   type CodexResetStatus,
 } from "@/lib/api"
+import { useI18n, type TranslationKey } from "@/i18n/core"
 import { cn } from "@/lib/utils"
 import { BRAND } from "@/lib/brand"
 import { useCardOpen } from "@/lib/cardState"
@@ -53,6 +54,8 @@ const TOOL_LABEL: Record<AiTool, string> = {
 
 const TOOL_ORDER: AiTool[] = ["agy", "claude", "codex"]
 
+type TranslateFn = (key: TranslationKey, vars?: Record<string, string | number | null | undefined>) => string
+
 function primaryPool(acc: AiAccount): { key: string; pool: AiPool | null } {
   const pools = acc.pools || {}
   if (acc.tool === "agy" && pools.gemini) return { key: "gemini", pool: pools.gemini }
@@ -80,40 +83,40 @@ function shortPath(p?: string): string {
   return parts.length <= 2 ? p : `…/${parts.slice(-2).join("/")}`
 }
 
-function sessionStatusLabel(status?: string): { text: string; variant: "default" | "secondary" | "warn" } {
+function sessionStatusLabel(status: string | undefined, t: TranslateFn): { text: string; variant: "default" | "secondary" | "warn" } {
   const s = (status || "").toLowerCase()
-  if (s === "working" || s === "running") return { text: "arbeitet", variant: "default" }
-  if (s === "blocked" || s === "waiting_approval") return { text: "wartet", variant: "warn" }
-  return { text: "bereit", variant: "secondary" }
+  if (s === "working" || s === "running") return { text: t("ai.sessionWorking"), variant: "default" }
+  if (s === "blocked" || s === "waiting_approval") return { text: t("ai.sessionWaiting"), variant: "warn" }
+  return { text: t("ai.sessionReady"), variant: "secondary" }
 }
 
-function copyText(text: string, onDone: (msg: string) => void) {
+function copyText(text: string, copiedLabel: string, onDone: (msg: string) => void) {
   if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).then(() => onDone("Befehl kopiert")).catch(() => onDone(text))
+    navigator.clipboard.writeText(text).then(() => onDone(copiedLabel)).catch(() => onDone(text))
   } else {
     onDone(text)
   }
 }
 
-function fmtResetDateTime(iso?: string | null): string | null {
+function fmtResetDateTime(iso: string | null | undefined, intlLocale: string): string | null {
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
-  const date = d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })
-  const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+  const date = d.toLocaleDateString(intlLocale, { day: "2-digit", month: "2-digit", year: "numeric" })
+  const time = d.toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" })
   return `${date} ${time}`
 }
 
-function fmtShortDate(iso?: string | null): string {
+function fmtShortDate(iso: string | null | undefined, intlLocale: string): string {
   if (!iso) return "—"
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })
+  return d.toLocaleDateString(intlLocale, { day: "2-digit", month: "2-digit", year: "numeric" })
 }
 
-function fmtDecimalDe(val?: number | null): string {
+function fmtDecimal(val: number | null | undefined, intlLocale: string): string {
   if (val == null || !Number.isFinite(val)) return "—"
-  return val.toLocaleString("de-DE", { maximumFractionDigits: 1 })
+  return val.toLocaleString(intlLocale, { maximumFractionDigits: 1 })
 }
 
 function safeHref(url?: string | null): string | null {
@@ -126,7 +129,11 @@ function safeHref(url?: string | null): string | null {
   }
 }
 
-function codexTileBadge(cr?: CodexResetStatus | null): {
+function codexTileBadge(
+  cr: CodexResetStatus | null | undefined,
+  t: TranslateFn,
+  intlLocale: string
+): {
   text: string
   variant: "ok" | "warn" | "secondary" | "default"
   title: string
@@ -134,45 +141,55 @@ function codexTileBadge(cr?: CodexResetStatus | null): {
   if (!cr?.available) return null
   const probs = cr.probabilities ? `24h: ${cr.probabilities.h24}% · 48h: ${cr.probabilities.h48}%` : ""
   if (cr.signal?.active_watch) {
-    const targetFmt = fmtResetDateTime(cr.signal.watch_target_at)
-    const label = targetFmt || cr.signal.watch_window_label || "bald"
+    const targetFmt = fmtResetDateTime(cr.signal.watch_target_at, intlLocale)
+    const label = targetFmt || cr.signal.watch_window_label || t("ai.resetSoon")
     return {
-      text: `Reset: ${label}`,
+      text: t("ai.resetPrefix", { label }),
       variant: "ok",
-      title: `Angekündigter globaler Codex-Reset (${label})${probs ? ` · ${probs}` : ""} · Data: codex-reset.com`,
+      title: t("ai.codexWatchTitle", { label, probs: probs ? ` · ${probs}` : "" }),
     }
   }
-  const lastFmt = fmtResetDateTime(cr.last_reset_at)
+  const lastFmt = fmtResetDateTime(cr.last_reset_at, intlLocale)
   if (!lastFmt) return null
   return {
-    text: `Reset: ${lastFmt}`,
+    text: t("ai.resetPrefix", { label: lastFmt }),
     variant: cr.service_status?.degraded ? "warn" : "secondary",
-    title: `Letzter bestätigter globaler Codex-Reset: ${lastFmt}${probs ? ` · ${probs}` : ""} · Data: codex-reset.com`,
+    title: t("ai.codexLastTitle", { last: lastFmt, probs: probs ? ` · ${probs}` : "" }),
   }
 }
 
-function claudeTileBadge(cr?: ClaudeResetStatus | null): {
+function claudeTileBadge(
+  cr: ClaudeResetStatus | null | undefined,
+  t: TranslateFn,
+  intlLocale: string
+): {
   text: string
   variant: "ok" | "secondary"
   title: string
 } | null {
   if (!cr?.available) return null
   const activeBanked = cr.banked_resets?.find((b) => b.active)
-  const lastFmt = fmtResetDateTime(cr.last_reset_at)
-  const daysStr = cr.days_since_last_reset != null ? ` (vor ${fmtDecimalDe(cr.days_since_last_reset)} Tagen)` : ""
+  const lastFmt = fmtResetDateTime(cr.last_reset_at, intlLocale)
+  const daysStr = cr.days_since_last_reset != null
+    ? t("ai.daysAgoParen", { days: fmtDecimal(cr.days_since_last_reset, intlLocale) })
+    : ""
   if (activeBanked?.usable_until) {
-    const untilFmt = fmtResetDateTime(activeBanked.usable_until) || fmtShortDate(activeBanked.usable_until)
+    const untilFmt = fmtResetDateTime(activeBanked.usable_until, intlLocale) || fmtShortDate(activeBanked.usable_until, intlLocale)
     return {
-      text: `Reset-Guthaben bis ${untilFmt}`,
+      text: t("ai.claudeCreditsShort", { until: untilFmt }),
       variant: "ok",
-      title: `Einmaliges Reset-Guthaben zum Selbst-Einlösen (bis ${untilFmt}${activeBanked.scope ? `, ${activeBanked.scope}` : ""})${lastFmt ? ` · Letzter Reset: ${lastFmt}` : ""} · Data: claude-resets.com`,
+      title: t("ai.claudeCreditsTitle", {
+        until: untilFmt,
+        scope: activeBanked.scope ? `, ${activeBanked.scope}` : "",
+        last: lastFmt ? t("ai.claudeLastResetSub", { last: lastFmt }) : "",
+      }),
     }
   }
   if (!lastFmt) return null
   return {
-    text: `Reset: ${lastFmt}`,
+    text: t("ai.resetPrefix", { label: lastFmt }),
     variant: "secondary",
-    title: `Letzter Claude-Reset: ${lastFmt}${daysStr} · Data: claude-resets.com`,
+    title: t("ai.claudeLastTitle", { last: lastFmt, days: daysStr }),
   }
 }
 
@@ -185,6 +202,7 @@ export function AiAccountsTile({
   compact?: boolean
   disabled?: boolean
 }) {
+  const { t, intlLocale } = useI18n()
   const [data, setData] = useState<AiStatusResponse | null>(null)
   const [err, setErr] = useState("")
   const [selectedNames, setSelectedNames] = useState<Partial<Record<AiTool, string>>>({})
@@ -201,16 +219,16 @@ export function AiAccountsTile({
           }
         })
         .catch((e) => {
-          if (active) setErr(e instanceof Error ? e.message : "Fehler beim Laden")
+          if (active) setErr(e instanceof Error ? e.message : t("common.loadError"))
         })
     }
     runFetch()
-    const t = setInterval(runFetch, 60000)
+    const timer = setInterval(runFetch, 60000)
     return () => {
       active = false
-      clearInterval(t)
+      clearInterval(timer)
     }
-  }, [])
+  }, [t])
 
   if (data && !data.enabled) return null
 
@@ -229,16 +247,16 @@ export function AiAccountsTile({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Sparkles className="h-4 w-4" />
-          <span>KI-Konten</span>
+          <span>{t("ai.title")}</span>
           {(data?.sessions?.length ?? 0) > 0 && (
             <Badge variant="secondary" className="tabular-nums">
-              {data!.sessions!.length} aktiv
+              {t("ai.activeSessionsBadge", { count: data!.sessions!.length })}
             </Badge>
           )}
           <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
         </CardTitle>
         <CardDescription>
-          Live-Kontingente und Profile für Antigravity, Claude Code und Codex CLI
+          {t("ai.tileDesc")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2.5">
@@ -270,7 +288,7 @@ export function AiAccountsTile({
                       <button
                         type="button"
                         disabled={list.length <= 1}
-                        aria-label={`Vorheriges ${TOOL_LABEL[tool]}-Konto`}
+                        aria-label={t("ai.prevAccount", { tool: TOOL_LABEL[tool] })}
                         onClick={(e) => {
                           e.stopPropagation()
                           cycleAccount(tool, list, shownIdx, -1)
@@ -285,7 +303,7 @@ export function AiAccountsTile({
                       <button
                         type="button"
                         disabled={list.length <= 1}
-                        aria-label={`Nächstes ${TOOL_LABEL[tool]}-Konto`}
+                        aria-label={t("ai.nextAccount", { tool: TOOL_LABEL[tool] })}
                         onClick={(e) => {
                           e.stopPropagation()
                           cycleAccount(tool, list, shownIdx, 1)
@@ -303,12 +321,12 @@ export function AiAccountsTile({
                           <span className="truncate font-medium">{shown.name}</span>
                           <button
                             type="button"
-                            title={`Kopieren: ${shown.start_cmd}`}
-                            aria-label={`Startbefehl für ${TOOL_LABEL[tool]} ${shown.name} kopieren`}
+                            title={t("ai.copyStartCmdTitle", { cmd: shown.start_cmd })}
+                            aria-label={t("ai.copyStartCmdAria", { tool: TOOL_LABEL[tool], name: shown.name })}
                             onClick={(e) => {
                               e.stopPropagation()
                               const key = `${tool}:${shown.name}`
-                              copyText(shown.start_cmd, () => {
+                              copyText(shown.start_cmd, t("common.commandCopied"), () => {
                                 setCopiedKey(key)
                                 setTimeout(() => setCopiedKey((cur) => (cur === key ? "" : cur)), 2000)
                               })
@@ -326,7 +344,7 @@ export function AiAccountsTile({
                       </div>
                       {w5 && (
                         <Meter
-                          label="5h"
+                          label={t("ai.limit5h")}
                           usedMb={Math.round(w5.used_percent)}
                           totalMb={100}
                           warn={th.warn_5h}
@@ -337,7 +355,7 @@ export function AiAccountsTile({
                       )}
                       {ww && (
                         <Meter
-                          label="7 Tage"
+                          label={t("ai.limit7d")}
                           usedMb={Math.round(ww.used_percent)}
                           totalMb={100}
                           warn={th.warn_7d}
@@ -353,13 +371,13 @@ export function AiAccountsTile({
                       )}
                     </>
                   ) : (
-                    <p className="text-xs text-muted-foreground">Noch kein Profil</p>
+                    <p className="text-xs text-muted-foreground">{t("ai.noProfileYet")}</p>
                   )}
                   {tool === "codex" && data.codex_reset?.available && (
                     <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-1.5">
                       <div className="flex flex-wrap items-center gap-1">
                         {(() => {
-                          const rb = codexTileBadge(data.codex_reset)
+                          const rb = codexTileBadge(data.codex_reset, t, intlLocale)
                           if (!rb) return null
                           return (
                             <Badge variant={rb.variant} title={rb.title} className="tabular-nums">
@@ -368,7 +386,7 @@ export function AiAccountsTile({
                           )
                         })()}
                         {data.codex_reset.service_status?.degraded && (
-                          <Badge variant="warn">OpenAI-Störung</Badge>
+                          <Badge variant="warn">{t("ai.openaiOutage")}</Badge>
                         )}
                       </div>
                       <a
@@ -378,7 +396,7 @@ export function AiAccountsTile({
                         onClick={(e) => e.stopPropagation()}
                         className="ml-auto text-xs text-muted-foreground underline decoration-dotted hover:text-foreground"
                       >
-                        Data: codex-reset.com
+                        {t("ai.dataCodexSource")}
                       </a>
                     </div>
                   )}
@@ -386,7 +404,7 @@ export function AiAccountsTile({
                     <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-1.5">
                       <div className="flex flex-wrap items-center gap-1">
                         {(() => {
-                          const cb = claudeTileBadge(data.claude_reset)
+                          const cb = claudeTileBadge(data.claude_reset, t, intlLocale)
                           if (!cb) return null
                           return (
                             <Badge variant={cb.variant} title={cb.title} className="tabular-nums">
@@ -402,7 +420,7 @@ export function AiAccountsTile({
                         onClick={(e) => e.stopPropagation()}
                         className="ml-auto text-xs text-muted-foreground underline decoration-dotted hover:text-foreground"
                       >
-                        Data: claude-resets.com
+                        {t("ai.dataClaudeSource")}
                       </a>
                     </div>
                   )}
@@ -421,6 +439,7 @@ export function AiAccountsView({
 }: {
   onAddonChange: (next: AddonState) => void
 }) {
+  const { t } = useI18n()
   const [data, setData] = useState<AiStatusResponse | null>(null)
   const [filter, setFilter] = useState<AiTool | "all">("all")
   const [busy, setBusy] = useState(true)
@@ -446,11 +465,11 @@ export function AiAccountsView({
       setData(res)
       onAddonChange({ aiAccounts: { enabled: res.enabled, lockedOff: res.lockedOff } })
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Abruf fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("common.fetchFailed"))
     } finally {
       setBusy(false)
     }
-  }, [onAddonChange])
+  }, [onAddonChange, t])
 
   useEffect(() => {
     let active = true
@@ -461,7 +480,7 @@ export function AiAccountsView({
         onAddonChange({ aiAccounts: { enabled: res.enabled, lockedOff: res.lockedOff } })
       })
       .catch((e) => {
-        if (active) setErr(e instanceof Error ? e.message : "Abruf fehlgeschlagen")
+        if (active) setErr(e instanceof Error ? e.message : t("common.fetchFailed"))
       })
       .finally(() => {
         if (active) setBusy(false)
@@ -469,13 +488,13 @@ export function AiAccountsView({
     return () => {
       active = false
     }
-  }, [onAddonChange])
+  }, [onAddonChange, t])
 
   const th = data?.config?.thresholds ?? { warn_5h: 75, crit_5h: 90, warn_7d: 85, crit_7d: 95 }
   const visibleTools = filter === "all" ? TOOL_ORDER : [filter]
   const visibleSessions = (data?.sessions || []).filter((s) => filter === "all" || s.tool === filter)
   const disabledTotal = TOOL_ORDER.reduce(
-    (sum, t) => sum + (data?.tools[t] || []).filter((a) => !a.enabled).length,
+    (sum, tool) => sum + (data?.tools[tool] || []).filter((a) => !a.enabled).length,
     0
   )
 
@@ -483,10 +502,10 @@ export function AiAccountsView({
     setErr("")
     try {
       await api.aiUpdateProfile(acc.tool, acc.name, { enabled: !acc.enabled })
-      notify(acc.enabled ? `${acc.name} ausgeblendet` : `${acc.name} aktiviert`)
+      notify(acc.enabled ? t("ai.accountHidden", { name: acc.name }) : t("ai.accountEnabled", { name: acc.name }))
       await load(true)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Status konnte nicht geändert werden")
+      setErr(e instanceof Error ? e.message : t("ai.statusChangeFailed"))
     }
   }
 
@@ -494,20 +513,20 @@ export function AiAccountsView({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold">KI-Konten</h1>
+          <h1 className="text-lg font-semibold">{t("ai.title")}</h1>
           <p className="text-xs text-muted-foreground">
-            Alle Profile für Antigravity (`agy-p`), Claude (`claude-p`) und Codex (`codex-p`)
+            {t("ai.subtitle")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-            <SlidersHorizontal /> Einstellungen
+            <SlidersHorizontal /> {t("ai.settingsButton")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus /> Konto
+            <Plus /> {t("ai.addAccountButton")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy}>
-            <RefreshCw className={cn(busy && "animate-spin")} /> Live
+            <RefreshCw className={cn(busy && "animate-spin")} /> {t("common.live")}
           </Button>
         </div>
       </div>
@@ -532,11 +551,11 @@ export function AiAccountsView({
         <Card>
           <CardContent className="space-y-3 pt-4">
             <p className="text-sm text-muted-foreground">
-              Das KI-Konten-Addon ist aktuell deaktiviert. Du kannst es jederzeit über die Addon-Einstellungen wieder einschalten.
+              {t("ai.addonDisabledDesc")}
             </p>
             {!data.lockedOff && (
               <Button size="sm" onClick={() => setSettingsOpen(true)}>
-                <SlidersHorizontal /> Addon konfigurieren
+                <SlidersHorizontal /> {t("ai.addonConfigure")}
               </Button>
             )}
           </CardContent>
@@ -551,18 +570,18 @@ export function AiAccountsView({
               variant={filter === "all" ? "default" : "outline"}
               onClick={() => setFilter("all")}
             >
-              Alle
+              {t("ai.filterAll")}
             </Button>
-            {TOOL_ORDER.map((t) => {
-              const activeCount = (data.tools[t] || []).filter((a) => a.enabled).length
+            {TOOL_ORDER.map((tool) => {
+              const activeCount = (data.tools[tool] || []).filter((a) => a.enabled).length
               return (
                 <Button
-                  key={t}
+                  key={tool}
                   size="sm"
-                  variant={filter === t ? "default" : "outline"}
-                  onClick={() => setFilter(t)}
+                  variant={filter === tool ? "default" : "outline"}
+                  onClick={() => setFilter(tool)}
                 >
-                  {TOOL_LABEL[t]} ({activeCount})
+                  {TOOL_LABEL[tool]} ({activeCount})
                 </Button>
               )
             })}
@@ -574,22 +593,22 @@ export function AiAccountsView({
                 onClick={toggleShowDisabled}
               >
                 {showDisabled ? <EyeOff /> : <Eye />}
-                {showDisabled ? "Deaktivierte ausblenden" : `Deaktivierte (${disabledTotal})`}
+                {showDisabled ? t("ai.hideDisabled") : t("ai.showDisabled", { count: disabledTotal })}
               </Button>
             )}
           </div>
 
           <CollapsibleCard
             id="ai.recommended"
-            title={<><Terminal className="h-4 w-4" /> Empfohlener nächster Start</>}
-            description="Wählt je Tool das aktive Konto mit der geringsten 5h-/7d-Last."
+            title={<><Terminal className="h-4 w-4" /> {t("ai.recommendedTitle")}</>}
+            description={t("ai.recommendedDesc")}
             contentClassName="grid gap-2 sm:grid-cols-3"
           >
-            {TOOL_ORDER.map((t) => {
-              const rec = data.recommendations[t]
+            {TOOL_ORDER.map((tool) => {
+              const rec = data.recommendations[tool]
               return (
-                <div key={t} className="min-w-0 rounded-lg border p-2.5 space-y-1.5">
-                  <div className="text-xs font-semibold">{TOOL_LABEL[t]}</div>
+                <div key={tool} className="min-w-0 rounded-lg border p-2.5 space-y-1.5">
+                  <div className="text-xs font-semibold">{TOOL_LABEL[tool]}</div>
                   {rec ? (
                     <>
                       <div className="text-xs text-muted-foreground">
@@ -599,13 +618,13 @@ export function AiAccountsView({
                         variant="outline"
                         size="sm"
                         className="w-full max-w-full min-w-0 justify-start font-mono text-xs"
-                        onClick={() => copyText(rec.start_cmd, notify)}
+                        onClick={() => copyText(rec.start_cmd, t("common.commandCopied"), notify)}
                       >
                         <Copy /> <span className="min-w-0 truncate">{rec.start_cmd}</span>
                       </Button>
                     </>
                   ) : (
-                    <div className="text-xs text-muted-foreground">Kein freies Konto verfügbar</div>
+                    <div className="text-xs text-muted-foreground">{t("ai.noFreeAccount")}</div>
                   )}
                 </div>
               )
@@ -632,7 +651,7 @@ export function AiAccountsView({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 underline decoration-dotted hover:text-foreground"
                       >
-                        Data: codex-reset.com <ExternalLink className="h-3 w-3" />
+                        {t("ai.dataCodexSource")} <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
                     {tool === "claude" && data.claude_reset && (
@@ -642,11 +661,11 @@ export function AiAccountsView({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 underline decoration-dotted hover:text-foreground"
                       >
-                        Data: claude-resets.com <ExternalLink className="h-3 w-3" />
+                        {t("ai.dataClaudeSource")} <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
                     <span>
-                      {enabledAccs.length} {enabledAccs.length === 1 ? "Konto" : "Konten"}
+                      {enabledAccs.length} {enabledAccs.length === 1 ? t("ai.accountSingular") : t("ai.accountPlural")}
                     </span>
                   </div>
                 </div>
@@ -660,8 +679,8 @@ export function AiAccountsView({
                   <Card>
                     <CardContent className="pt-4 text-sm text-muted-foreground">
                       {allAccs.length > 0
-                        ? `Alle Profile für ${TOOL_LABEL[tool]} sind ausgeblendet.`
-                        : `Noch keine Profile für ${TOOL_LABEL[tool]} vorhanden.`}
+                        ? t("ai.allHiddenForTool", { tool: TOOL_LABEL[tool] })
+                        : t("ai.noneForTool", { tool: TOOL_LABEL[tool] })}
                     </CardContent>
                   </Card>
                 ) : (
@@ -672,7 +691,7 @@ export function AiAccountsView({
                         acc={acc}
                         thresholds={th}
                         herdrAvailable={Boolean(data.config?.herdr_available)}
-                        onCopy={(txt) => copyText(txt, notify)}
+                        onCopy={(txt) => copyText(txt, t("common.commandCopied"), notify)}
                         onStartHerdr={() => setLaunchAcc(acc)}
                         onToggleEnabled={() => void toggleAccountEnabled(acc)}
                         onEdit={() => setEditAcc(acc)}
@@ -693,7 +712,7 @@ export function AiAccountsView({
           onOpenChange={setCreateOpen}
           modelHints={data?.config?.model_hints}
           onCreated={async () => {
-            notify("Profil angelegt")
+            notify(t("ai.profileCreated"))
             await load(true)
           }}
         />
@@ -707,7 +726,7 @@ export function AiAccountsView({
           onClose={() => setEditAcc(null)}
           onSaved={async () => {
             setEditAcc(null)
-            notify("Profil gespeichert")
+            notify(t("ai.profileSaved"))
             await load(true)
           }}
         />
@@ -720,7 +739,7 @@ export function AiAccountsView({
           onClose={() => setAuthAcc(null)}
           onAuthenticated={async () => {
             setAuthAcc(null)
-            notify("Anmeldung gespeichert")
+            notify(t("ai.authSaved"))
             await load(true)
           }}
         />
@@ -734,7 +753,7 @@ export function AiAccountsView({
           onClose={() => setLaunchAcc(null)}
           onStarted={async (res) => {
             setLaunchAcc(null)
-            notify(`Herdr-Tab gestartet (${res.pane_id})`)
+            notify(t("ai.herdrStarted", { pane: res.pane_id }))
             await load(true)
           }}
         />
@@ -749,7 +768,7 @@ export function AiAccountsView({
           onSaved={async (next) => {
             setSettingsOpen(false)
             onAddonChange({ aiAccounts: { enabled: next.addon_enabled, lockedOff: Boolean(data?.lockedOff) } })
-            notify("Einstellungen gespeichert")
+            notify(t("ai.settingsSaved"))
             await load(true)
           }}
         />
@@ -777,6 +796,7 @@ function AccountCard({
   onEdit: () => void
   onAuth: () => void
 }) {
+  const { t } = useI18n()
   const poolEntries = Object.entries(acc.pools || {})
   return (
     <CollapsibleCard
@@ -790,12 +810,14 @@ function AccountCard({
           <Badge variant={statusBadgeVariant(acc)}>{acc.status_label}</Badge>
           {acc.active && (
             <Badge variant="secondary">
-              {acc.running_sessions?.length ? `${acc.running_sessions.length} aktiv` : "aktuelle Session"}
+              {acc.running_sessions?.length
+                ? t("ai.activeSessionsBadge", { count: acc.running_sessions.length })
+                : t("ai.currentSession")}
             </Badge>
           )}
           {acc.plan && <Badge variant="outline">{acc.plan}</Badge>}
           {acc.available_reset_credits != null && acc.available_reset_credits > 0 && (
-            <Badge variant="ok">Reset-Credits: {acc.available_reset_credits}</Badge>
+            <Badge variant="ok">{t("ai.resetCredits", { count: acc.available_reset_credits })}</Badge>
           )}
         </>
       )}
@@ -821,23 +843,23 @@ function AccountCard({
           <div className="grid gap-3 sm:grid-cols-2">
             {pool["5h"] && (
               <Meter
-                label="5h-Limit"
+                label={t("ai.limit5hFull")}
                 usedMb={Math.round(pool["5h"].used_percent)}
                 totalMb={100}
                 warn={thresholds.warn_5h}
                 crit={thresholds.crit_5h}
-                hint={`Reset: ${pool["5h"].reset_label}`}
+                hint={t("ai.resetPrefix", { label: pool["5h"].reset_label })}
                 unit="percent"
               />
             )}
             {pool.weekly && (
               <Meter
-                label="7-Tage-Limit"
+                label={t("ai.limit7dFull")}
                 usedMb={Math.round(pool.weekly.used_percent)}
                 totalMb={100}
                 warn={thresholds.warn_7d}
                 crit={thresholds.crit_7d}
-                hint={`Reset: ${pool.weekly.reset_label}`}
+                hint={t("ai.resetPrefix", { label: pool.weekly.reset_label })}
                 unit="percent"
               />
             )}
@@ -849,14 +871,14 @@ function AccountCard({
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {acc.default_model && (
             <span>
-              Standard: <span className="font-mono text-foreground">{acc.default_model}</span>
+              {t("ai.defaultModelLabel")} <span className="font-mono text-foreground">{acc.default_model}</span>
               {acc.default_effort ? ` (${acc.default_effort})` : ""}
             </span>
           )}
-          {acc.credit_balance != null && <span>Credits: {String(acc.credit_balance)}</span>}
+          {acc.credit_balance != null && <span>{t("ai.creditsLabel", { amount: String(acc.credit_balance) })}</span>}
           {acc.available_reset_credits != null && (
             <span>
-              Reset-Credits: <span className="font-medium text-foreground">{acc.available_reset_credits}</span>
+              {t("ai.resetCredits", { count: acc.available_reset_credits })}
             </span>
           )}
         </div>
@@ -865,7 +887,7 @@ function AccountCard({
       {(acc.running_sessions?.length ?? 0) > 0 && (
         <div className="flex flex-wrap gap-1.5 text-xs">
           {acc.running_sessions!.map((s) => {
-            const st = sessionStatusLabel(s.status)
+            const st = sessionStatusLabel(s.status, t)
             const loc = s.pane_id || s.tmux_pane || `PID ${s.pid}`
             return (
               <span
@@ -883,49 +905,54 @@ function AccountCard({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={() => onCopy(acc.start_cmd)} aria-label={`Startbefehl für ${acc.name} kopieren`}>
-          <Copy /> Startbefehl
+        <Button variant="outline" size="sm" onClick={() => onCopy(acc.start_cmd)} aria-label={t("ai.copyAccountStartCmdAria", { name: acc.name })}>
+          <Copy /> {t("ai.startCommandBtn")}
         </Button>
         {herdrAvailable && acc.enabled && (
-          <Button variant="outline" size="sm" onClick={onStartHerdr} aria-label={`${acc.name} in Herdr starten`}>
-            <Play /> In Herdr starten
+          <Button variant="outline" size="sm" onClick={onStartHerdr} aria-label={t("ai.startInHerdrAria", { name: acc.name })}>
+            <Play /> {t("ai.startInHerdr")}
           </Button>
         )}
-        <Button variant="outline" size="sm" onClick={onEdit} aria-label={`${acc.name} konfigurieren`}>
-          <Settings2 /> Konfigurieren
+        <Button variant="outline" size="sm" onClick={onEdit} aria-label={t("ai.configureAccountAria", { name: acc.name })}>
+          <Settings2 /> {t("common.configure")}
         </Button>
-        <Button variant="outline" size="sm" onClick={onAuth} aria-label={`${acc.name} anmelden`}>
-          <KeyRound /> Anmelden / Token
+        <Button variant="outline" size="sm" onClick={onAuth} aria-label={t("ai.loginAccountAria", { name: acc.name })}>
+          <KeyRound /> {t("ai.loginTokenBtn")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={onToggleEnabled} aria-label={`${acc.name} ${acc.enabled ? "ausblenden" : "aktivieren"}`}>
-          {acc.enabled ? <><EyeOff /> Ausblenden</> : <><Eye /> Aktivieren</>}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onToggleEnabled}
+          aria-label={t("ai.toggleAccountAria", { name: acc.name, action: acc.enabled ? t("ai.hideAccountBtn") : t("ai.enableAccountBtn") })}
+        >
+          {acc.enabled ? <><EyeOff /> {t("ai.hideAccountBtn")}</> : <><Eye /> {t("ai.enableAccountBtn")}</>}
         </Button>
       </div>
     </CollapsibleCard>
   )
 }
 
-function surfaceBadge(status: string): { label: string; variant: "ok" | "warn" | "destructive" | "secondary" } {
+function surfaceBadge(status: string, t: TranslateFn): { label: string; variant: "ok" | "warn" | "destructive" | "secondary" } {
   const s = status.toLowerCase()
-  if (s === "operational") return { label: "OK", variant: "ok" }
-  if (s === "degraded_performance") return { label: "Verzögert", variant: "warn" }
-  if (s === "partial_outage") return { label: "Teilausfall", variant: "warn" }
-  if (s === "major_outage") return { label: "Ausfall", variant: "destructive" }
-  if (s === "under_maintenance") return { label: "Wartung", variant: "secondary" }
+  if (s === "operational") return { label: t("ai.surfaceOk"), variant: "ok" }
+  if (s === "degraded_performance") return { label: t("ai.surfaceDegraded"), variant: "warn" }
+  if (s === "partial_outage") return { label: t("ai.surfacePartial"), variant: "warn" }
+  if (s === "major_outage") return { label: t("ai.surfaceMajor"), variant: "destructive" }
+  if (s === "under_maintenance") return { label: t("ai.surfaceMaintenance"), variant: "secondary" }
   return { label: status, variant: "secondary" }
 }
 
-function confidenceLabel(conf?: string): string {
-  if (conf === "high") return "hoch"
-  if (conf === "medium") return "mittel"
-  if (conf === "low") return "niedrig"
+function confidenceLabel(conf: string | undefined, t: TranslateFn): string {
+  if (conf === "high") return t("ai.confHigh")
+  if (conf === "medium") return t("ai.confMedium")
+  if (conf === "low") return t("ai.confLow")
   return conf || "—"
 }
 
-function signalStateLabel(state?: string): string {
-  if (state === "QUIET") return "ruhig (kein neues Signal)"
-  if (state === "TEASE") return "Hinweis aktiv"
-  if (state === "UNCLEAR") return "unklar"
+function signalStateLabel(state: string | undefined, t: TranslateFn): string {
+  if (state === "QUIET") return t("ai.signalQuiet")
+  if (state === "TEASE") return t("ai.signalTease")
+  if (state === "UNCLEAR") return t("ai.signalUnclear")
   return state || "—"
 }
 
@@ -938,10 +965,11 @@ function ResetOfflineNotice({
   sourceLabel: string
   error?: string
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
       <span className="text-warning">
-        Reset-Tracker aktuell nicht erreichbar{error ? `: ${error}` : "."}
+        {t("ai.trackerOffline")}{error ? `: ${error}` : "."}
       </span>
       <a
         href={sourceHref}
@@ -968,11 +996,12 @@ function ResetSourceFooter({
   sourceHref: string
   sourceLabel: string
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
       <span>
-        {updatedFmt ? `Stand: ${updatedFmt}` : fallbackText}
-        {stale ? " · Cache (Offline-Fallback)" : ""}
+        {updatedFmt ? t("ai.sourceUpdatedAt", { date: updatedFmt }) : fallbackText}
+        {stale ? t("ai.cacheFallback") : ""}
       </span>
       <a
         href={sourceHref}
@@ -1005,6 +1034,7 @@ function ResetTimelineRow({
   url: string | null
   ariaDate: string
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs">
       <div className="min-w-0 flex-1 space-y-0.5">
@@ -1023,10 +1053,10 @@ function ResetTimelineRow({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Quelle zu Ereignis vom ${ariaDate} öffnen`}
+          aria-label={t("ai.openEventSourceAria", { date: ariaDate })}
           className="inline-flex shrink-0 items-center gap-1 text-muted-foreground underline decoration-dotted hover:text-foreground"
         >
-          Beleg <ExternalLink className="h-3 w-3" />
+          {t("ai.evidence")} <ExternalLink className="h-3 w-3" />
         </a>
       )}
     </div>
@@ -1034,22 +1064,29 @@ function ResetTimelineRow({
 }
 
 function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
+  const { t, intlLocale } = useI18n()
   const [showAllTimeline, setShowAllTimeline] = useState(false)
   const sourceHref = safeHref(resetData.source) || BRAND.externalSources.codexReset
-  const badge = codexTileBadge(resetData)
+  const badge = codexTileBadge(resetData, t, intlLocale)
   const degraded = Boolean(resetData.service_status?.degraded)
-  const lastFmt = fmtResetDateTime(resetData.last_reset_at)
-  const updatedFmt = fmtResetDateTime(resetData.updated_at || resetData.fetched_at)
+  const lastFmt = fmtResetDateTime(resetData.last_reset_at, intlLocale)
+  const updatedFmt = fmtResetDateTime(resetData.updated_at || resetData.fetched_at, intlLocale)
   const alert = resetData.signal?.latest_alert
   const alertUrl = safeHref(alert?.url)
   const incidentUrl = safeHref(resetData.service_status?.active_incident?.url)
   const events = resetData.timeline || []
   const shownEvents = showAllTimeline ? events : events.slice(0, 4)
 
+  const ageStr = resetData.age_days === 0
+    ? t("ai.todayParen")
+    : resetData.age_days != null
+      ? t("ai.daysAgoShortParen", { days: resetData.age_days })
+      : ""
+
   const descParts = [
-    lastFmt ? `Letzter Reset: ${lastFmt}${resetData.age_days === 0 ? " (heute)" : resetData.age_days != null ? ` (vor ${resetData.age_days}d)` : ""}` : null,
-    resetData.time_window?.label ? `Übliches Fenster: ${resetData.time_window.label} ${resetData.time_window.timezone}` : null,
-    resetData.confidence ? `Konfidenz: ${confidenceLabel(resetData.confidence)}` : null,
+    lastFmt ? t("ai.codexResetLast", { last: lastFmt, age: ageStr }) : null,
+    resetData.time_window?.label ? t("ai.codexResetWindow", { label: resetData.time_window.label, tz: resetData.time_window.timezone }) : null,
+    resetData.confidence ? t("ai.codexResetConfidence", { conf: confidenceLabel(resetData.confidence, t) }) : null,
   ].filter(Boolean)
 
   return (
@@ -1060,10 +1097,10 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
       title={(
         <>
           <Globe className="h-4 w-4" />
-          <span>Globaler Codex-Reset &amp; Dienststatus</span>
+          <span>{t("ai.codexResetTitle")}</span>
           {resetData.available && (
             <Badge variant={degraded ? "warn" : "ok"}>
-              {degraded ? "OpenAI-Störung" : "Codex betriebsbereit"}
+              {degraded ? t("ai.openaiOutage") : t("ai.codexOperational")}
             </Badge>
           )}
           {badge && (
@@ -1073,12 +1110,12 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
           )}
         </>
       )}
-      description={descParts.length > 0 ? descParts.join(" · ") : "Globale Reset-Prognose, Signal-Tracker und Codex-Dienststatus"}
+      description={descParts.length > 0 ? descParts.join(" · ") : t("ai.codexResetDescFallback")}
     >
       {!resetData.available ? (
         <ResetOfflineNotice
           sourceHref={sourceHref}
-          sourceLabel="Data: codex-reset.com"
+          sourceLabel={t("ai.dataCodexSource")}
           error={resetData.error}
         />
       ) : (
@@ -1086,7 +1123,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
           {resetData.signal?.active_watch && (
             <div className="rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs space-y-1">
               <div className="font-semibold text-success">
-                Aktives Reset-Signal{resetData.signal.watch_window_label ? ` (${resetData.signal.watch_window_label})` : ""}
+                {t("ai.codexActiveWatch")}{resetData.signal.watch_window_label ? ` (${resetData.signal.watch_window_label})` : ""}
               </div>
               {alert?.summary && <p className="text-foreground">{alert.summary}</p>}
             </div>
@@ -1095,8 +1132,8 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
           {resetData.probabilities && (
             <div className="grid gap-3 sm:grid-cols-2">
               {[
-                { label: "Reset-Chance (24h)", pct: resetData.probabilities.h24, range: resetData.probabilities.range_24h },
-                { label: "Reset-Chance (48h)", pct: resetData.probabilities.h48, range: resetData.probabilities.range_48h },
+                { label: t("ai.codexChance24"), pct: resetData.probabilities.h24, range: resetData.probabilities.range_24h },
+                { label: t("ai.codexChance48"), pct: resetData.probabilities.h48, range: resetData.probabilities.range_48h },
               ].map((item) => (
                 <div key={item.label} className="space-y-1 rounded-lg border p-2.5">
                   <div className="flex items-baseline justify-between gap-2">
@@ -1111,10 +1148,10 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                   </div>
                   <div className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                     <span>
-                      {item.range ? `Spanne: ${item.range[0]}–${item.range[1]} %` : "Historisches Modell"}
+                      {item.range ? t("ai.codexRange", { low: item.range[0], high: item.range[1] }) : t("ai.codexHistoricModel")}
                     </span>
                     {resetData.cadence?.recent_median_days != null && (
-                      <span>Median: {fmtDecimalDe(resetData.cadence.recent_median_days)}d</span>
+                      <span>{t("ai.codexMedian", { days: fmtDecimal(resetData.cadence.recent_median_days, intlLocale) })}</span>
                     )}
                   </div>
                 </div>
@@ -1127,11 +1164,15 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                  Signalstatus: <span className="text-foreground">{signalStateLabel(resetData.signal?.state)}</span>
+                  {t("ai.codexSignalStatus")} <span className="text-foreground">{signalStateLabel(resetData.signal?.state, t)}</span>
                 </span>
                 {resetData.wait_comparison && (
                   <span className="text-muted-foreground tabular-nums">
-                    Wartezeit: {fmtDecimalDe(resetData.wait_comparison.wait_days)}d · Typisch {fmtDecimalDe(resetData.wait_comparison.median_days)}d · Ø {fmtDecimalDe(resetData.wait_comparison.mean_days)}d
+                    {t("ai.codexWaitComparison", {
+                      wait: fmtDecimal(resetData.wait_comparison.wait_days, intlLocale),
+                      med: fmtDecimal(resetData.wait_comparison.median_days, intlLocale),
+                      mean: fmtDecimal(resetData.wait_comparison.mean_days, intlLocale),
+                    })}
                   </span>
                 )}
               </div>
@@ -1139,7 +1180,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                 <div className="flex flex-wrap items-start justify-between gap-2 text-muted-foreground">
                   <span className="min-w-0">
                     {alert.observation_message || alert.summary}
-                    {alert.observed_at && ` (${fmtResetDateTime(alert.observed_at) || ""})`}
+                    {alert.observed_at && ` (${fmtResetDateTime(alert.observed_at, intlLocale) || ""})`}
                   </span>
                   {alertUrl && (
                     <a
@@ -1148,7 +1189,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                       rel="noopener noreferrer"
                       className="inline-flex shrink-0 items-center gap-1 text-foreground underline decoration-dotted"
                     >
-                      Quelle <ExternalLink className="h-3 w-3" />
+                      {t("ai.source")} <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>
@@ -1161,15 +1202,15 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium">
                   <Activity className="h-3.5 w-3.5 text-muted-foreground" />
-                  OpenAI Codex-Dienste
+                  {t("ai.codexServicesTitle")}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {resetData.service_status.description || (degraded ? "Beeinträchtigung erkannt" : "Alle Dienste aktiv")}
+                  {resetData.service_status.description || (degraded ? t("ai.codexDegraded") : t("ai.codexAllOperational"))}
                 </span>
               </div>
               {resetData.service_status.active_incident && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-                  <span>Vorfall: {resetData.service_status.active_incident.name}</span>
+                  <span>{t("ai.codexIncident", { name: resetData.service_status.active_incident.name })}</span>
                   {incidentUrl && (
                     <a
                       href={incidentUrl}
@@ -1177,7 +1218,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 underline"
                     >
-                      Status <ExternalLink className="h-3 w-3" />
+                      {t("ai.statusLink")} <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>
@@ -1185,7 +1226,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
               {resetData.service_status.surfaces.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {resetData.service_status.surfaces.map((sf) => {
-                    const st = surfaceBadge(sf.status)
+                    const st = surfaceBadge(sf.status, t)
                     return (
                       <div
                         key={sf.id}
@@ -1204,7 +1245,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
           {shownEvents.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Letzte Reset-Ereignisse</span>
+                <span className="text-xs font-medium text-muted-foreground">{t("ai.recentResetEvents")}</span>
                 {events.length > 4 && (
                   <Button
                     type="button"
@@ -1212,7 +1253,7 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                     size="sm"
                     onClick={() => setShowAllTimeline((v) => !v)}
                   >
-                    {showAllTimeline ? "Weniger anzeigen" : `Alle ${events.length} anzeigen`}
+                    {showAllTimeline ? t("ai.showLess") : t("ai.showAllCount", { count: events.length })}
                   </Button>
                 )}
               </div>
@@ -1222,8 +1263,8 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
                   return (
                     <ResetTimelineRow
                       key={ev.id}
-                      dateLabel={fmtShortDate(ev.observed_at || ev.announced_at || ev.date)}
-                      badgeLabel={isBanked ? "Reset-Guthaben" : "Globaler Reset"}
+                      dateLabel={fmtShortDate(ev.observed_at || ev.announced_at || ev.date, intlLocale)}
+                      badgeLabel={isBanked ? t("ai.badgeResetCredits") : t("ai.badgeGlobalReset")}
                       badgeVariant={isBanked ? "ok" : "secondary"}
                       meta={ev.source_label}
                       summary={ev.summary}
@@ -1238,10 +1279,10 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
 
           <ResetSourceFooter
             updatedFmt={updatedFmt}
-            fallbackText="Live-Prognose"
+            fallbackText={t("ai.liveForecast")}
             stale={resetData.stale}
             sourceHref={sourceHref}
-            sourceLabel="Data: codex-reset.com"
+            sourceLabel={t("ai.dataCodexSource")}
           />
         </>
       )}
@@ -1250,22 +1291,30 @@ function CodexResetCard({ resetData }: { resetData: CodexResetStatus }) {
 }
 
 function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
+  const { t, intlLocale } = useI18n()
   const [showAllTimeline, setShowAllTimeline] = useState(false)
   const sourceHref = safeHref(resetData.source) || BRAND.externalSources.claudeReset
-  const badge = claudeTileBadge(resetData)
-  const lastFmt = fmtResetDateTime(resetData.last_reset_at)
-  const allUsersFmt = fmtShortDate(resetData.last_reset_all_users_at)
-  const fetchedFmt = fmtResetDateTime(resetData.fetched_at)
+  const badge = claudeTileBadge(resetData, t, intlLocale)
+  const lastFmt = fmtResetDateTime(resetData.last_reset_at, intlLocale)
+  const allUsersFmt = fmtShortDate(resetData.last_reset_all_users_at, intlLocale)
+  const fetchedFmt = fmtResetDateTime(resetData.fetched_at, intlLocale)
   const activeBanked = (resetData.banked_resets || []).filter((b) => b.active)
   const events = resetData.timeline || []
   const shownEvents = showAllTimeline ? events : events.slice(0, 4)
 
   const descParts = [
     lastFmt
-      ? `Letzter Reset: ${lastFmt}${resetData.days_since_last_reset != null ? ` (vor ${fmtDecimalDe(resetData.days_since_last_reset)} Tagen)` : ""}`
+      ? `${t("ai.codexResetLast", {
+          last: lastFmt,
+          age: resetData.days_since_last_reset != null
+            ? t("ai.daysAgoParen", { days: fmtDecimal(resetData.days_since_last_reset, intlLocale) })
+            : "",
+        })}`
       : null,
-    resetData.last_reset_all_users_at ? `Alle Nutzer: ${allUsersFmt}` : null,
-    resetData.stats?.mean_gap_days != null ? `Ø Abstand: ${fmtDecimalDe(resetData.stats.mean_gap_days)} Tage` : null,
+    resetData.last_reset_all_users_at ? t("ai.claudeResetAllUsers", { date: allUsersFmt }) : null,
+    resetData.stats?.mean_gap_days != null
+      ? t("ai.claudeResetMeanGap", { days: fmtDecimal(resetData.stats.mean_gap_days, intlLocale) })
+      : null,
   ].filter(Boolean)
 
   return (
@@ -1276,7 +1325,7 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
       title={(
         <>
           <Globe className="h-4 w-4" />
-          <span>Claude-Resets &amp; Limit-Verlauf</span>
+          <span>{t("ai.claudeResetTitle")}</span>
           {badge && (
             <Badge variant={badge.variant} className="tabular-nums">
               {badge.text}
@@ -1284,19 +1333,19 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
           )}
         </>
       )}
-      description={descParts.length > 0 ? descParts.join(" · ") : "Historie der Claude-Code-Resets und Limit-Änderungen"}
+      description={descParts.length > 0 ? descParts.join(" · ") : t("ai.claudeResetDescFallback")}
     >
       {!resetData.available ? (
         <ResetOfflineNotice
           sourceHref={sourceHref}
-          sourceLabel="Data: claude-resets.com"
+          sourceLabel={t("ai.dataClaudeSource")}
           error={resetData.error}
         />
       ) : (
         <>
           {activeBanked.map((b) => {
             const bUrl = safeHref(b.url)
-            const untilFmt = fmtResetDateTime(b.usable_until) || fmtShortDate(b.usable_until)
+            const untilFmt = fmtResetDateTime(b.usable_until, intlLocale) || fmtShortDate(b.usable_until, intlLocale)
             return (
               <div
                 key={b.id}
@@ -1304,11 +1353,11 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
               >
                 <div className="space-y-0.5">
                   <div className="font-semibold text-success">
-                    Reset-Guthaben verfügbar · einlösbar bis {untilFmt}
+                    {t("ai.claudeBankedAvailable", { until: untilFmt })}
                   </div>
                   <div className="text-foreground">
-                    {b.scope ? `Berechtigt: ${b.scope} · ` : ""}
-                    Am {fmtShortDate(b.date)} gewährt — kann bei Bedarf selbst ausgelöst werden
+                    {b.scope ? t("ai.claudeBankedEligible", { scope: b.scope }) : ""}
+                    {t("ai.claudeBankedGranted", { date: fmtShortDate(b.date, intlLocale) })}
                   </div>
                 </div>
                 {bUrl && (
@@ -1318,7 +1367,7 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
                     rel="noopener noreferrer"
                     className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground underline decoration-dotted"
                   >
-                    Ankündigung <ExternalLink className="h-3 w-3" />
+                    {t("ai.announcement")} <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
               </div>
@@ -1328,33 +1377,37 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
           {resetData.stats && (
             <div className="grid gap-2.5 sm:grid-cols-3 text-xs">
               <div className="rounded-lg border p-2.5 space-y-0.5">
-                <div className="text-muted-foreground">Letzter Reset</div>
+                <div className="text-muted-foreground">{t("ai.statLastReset")}</div>
                 <div className="font-semibold tabular-nums">
-                  {resetData.days_since_last_reset != null ? `vor ${fmtDecimalDe(resetData.days_since_last_reset)} Tagen` : "—"}
+                  {resetData.days_since_last_reset != null
+                    ? t("ai.daysAgo", { days: fmtDecimal(resetData.days_since_last_reset, intlLocale) })
+                    : "—"}
                 </div>
                 <div className="text-muted-foreground tabular-nums">
                   {lastFmt || "—"}{resetData.last_reset_scope ? ` · ${resetData.last_reset_scope}` : ""}
                 </div>
               </div>
               <div className="rounded-lg border p-2.5 space-y-0.5">
-                <div className="text-muted-foreground">Erfasste Resets</div>
+                <div className="text-muted-foreground">{t("ai.statRecordedResets")}</div>
                 <div className="font-semibold tabular-nums">
-                  {resetData.stats.reset_count ?? "—"} Resets
-                  {resetData.stats.banked_reset_count != null ? ` (${resetData.stats.banked_reset_count} zum Einlösen)` : ""}
+                  {t("ai.statResetsCount", { count: resetData.stats.reset_count ?? "—" })}
+                  {resetData.stats.banked_reset_count != null
+                    ? t("ai.statBankedCount", { count: resetData.stats.banked_reset_count })
+                    : ""}
                 </div>
                 <div className="text-muted-foreground tabular-nums">
                   {resetData.stats.policy_change_count != null
-                    ? `${resetData.stats.policy_change_count} Limit-Erhöhungen/-Änderungen`
-                    : "Seit Aufzeichnungsbeginn"}
+                    ? t("ai.statPolicyCount", { count: resetData.stats.policy_change_count })
+                    : t("ai.statSinceStart")}
                 </div>
               </div>
               <div className="rounded-lg border p-2.5 space-y-0.5">
-                <div className="text-muted-foreground">Abstände zwischen Resets</div>
+                <div className="text-muted-foreground">{t("ai.statGaps")}</div>
                 <div className="font-semibold tabular-nums">
-                  Ø {fmtDecimalDe(resetData.stats.mean_gap_days)} Tage
+                  {t("ai.statMeanGap", { days: fmtDecimal(resetData.stats.mean_gap_days, intlLocale) })}
                 </div>
                 <div className="text-muted-foreground tabular-nums">
-                  Längste Pause: {fmtDecimalDe(resetData.stats.longest_gap_days)} Tage
+                  {t("ai.statLongestGap", { days: fmtDecimal(resetData.stats.longest_gap_days, intlLocale) })}
                 </div>
               </div>
             </div>
@@ -1363,7 +1416,7 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
           {shownEvents.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Letzte Claude-Ereignisse</span>
+                <span className="text-xs font-medium text-muted-foreground">{t("ai.recentClaudeEvents")}</span>
                 {events.length > 4 && (
                   <Button
                     type="button"
@@ -1371,7 +1424,7 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
                     size="sm"
                     onClick={() => setShowAllTimeline((v) => !v)}
                   >
-                    {showAllTimeline ? "Weniger anzeigen" : `Alle ${events.length} anzeigen`}
+                    {showAllTimeline ? t("ai.showLess") : t("ai.showAllCount", { count: events.length })}
                   </Button>
                 )}
               </div>
@@ -1379,22 +1432,26 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
                 {shownEvents.map((ev) => {
                   const isPolicy = ev.kind === "policy"
                   const isBanked = ev.reset_type === "banked"
-                  const badgeLabel = isPolicy ? "Limit-Änderung" : isBanked ? "Reset-Guthaben" : "Globaler Reset"
+                  const badgeLabel = isPolicy
+                    ? t("ai.badgePolicyChange")
+                    : isBanked
+                      ? t("ai.badgeResetCredits")
+                      : t("ai.badgeGlobalReset")
                   const badgeVariant = isPolicy ? "outline" : isBanked ? "ok" : "secondary"
                   const extras = [
                     ev.scope || null,
-                    ev.verification === "provisional" ? "vorläufig" : null,
+                    ev.verification === "provisional" ? t("ai.provisional") : null,
                   ].filter((x): x is string => Boolean(x))
                   const meta = [
                     ev.account ? `@${ev.account}` : null,
-                    ev.usable_until ? `bis ${fmtShortDate(ev.usable_until)}` : null,
+                    ev.usable_until ? t("ai.untilDate", { date: fmtShortDate(ev.usable_until, intlLocale) }) : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")
                   return (
                     <ResetTimelineRow
                       key={ev.id}
-                      dateLabel={fmtShortDate(ev.date)}
+                      dateLabel={fmtShortDate(ev.date, intlLocale)}
                       badgeLabel={badgeLabel}
                       badgeVariant={badgeVariant}
                       extraBadges={extras}
@@ -1411,10 +1468,10 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
 
           <ResetSourceFooter
             updatedFmt={fetchedFmt}
-            fallbackText="Live-Katalog"
+            fallbackText={t("ai.liveCatalog")}
             stale={resetData.stale}
             sourceHref={sourceHref}
-            sourceLabel="Data: claude-resets.com"
+            sourceLabel={t("ai.dataClaudeSource")}
           />
         </>
       )}
@@ -1423,16 +1480,17 @@ function ClaudeResetCard({ resetData }: { resetData: ClaudeResetStatus }) {
 }
 
 function RunningSessionsCard({ sessions }: { sessions: AiSession[] }) {
+  const { t } = useI18n()
   return (
     <CollapsibleCard
       id="ai.sessions"
       headerClassName="pb-2"
       contentClassName="space-y-1.5"
-      title={<><Terminal className="h-4 w-4" /> Laufende Sessions ({sessions.length})</>}
-      description="Erkannte Prozesse von Antigravity, Claude Code und Codex CLI samt Profil-Zuordnung"
+      title={<><Terminal className="h-4 w-4" /> {t("ai.sessionsTitle", { count: sessions.length })}</>}
+      description={t("ai.sessionsDesc")}
     >
       {sessions.map((s) => {
-        const st = sessionStatusLabel(s.status)
+        const st = sessionStatusLabel(s.status, t)
         const loc = s.pane_id || s.tmux_pane || `PID ${s.pid}`
         return (
           <div
@@ -1469,6 +1527,7 @@ function StartHerdrDialog({
   onClose: () => void
   onStarted: (res: { pane_id: string; tab_id: string }) => Promise<void>
 }) {
+  const { t } = useI18n()
   const defaultWs = workspaces.find((w) => w.focused)?.workspace_id || workspaces[0]?.workspace_id || ""
   const [cwd, setCwd] = useState("/root/vps-dashboard")
   const [workspaceId, setWorkspaceId] = useState(defaultWs)
@@ -1492,7 +1551,7 @@ function StartHerdrDialog({
       })
       await onStarted(res)
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Start fehlgeschlagen")
+      setErr(ex instanceof Error ? ex.message : t("ai.startFailed"))
     } finally {
       setBusy(false)
     }
@@ -1502,19 +1561,19 @@ function StartHerdrDialog({
     <Dialog open onOpenChange={() => onClose()}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>In Herdr starten: {TOOL_LABEL[acc.tool]} · {acc.name}</DialogTitle>
+          <DialogTitle>{t("ai.herdrStartTitle", { tool: TOOL_LABEL[acc.tool], name: acc.name })}</DialogTitle>
           <DialogDescription>
-            Öffnet einen neuen Herdr-Tab im gewählten Arbeitsverzeichnis und startet <span className="font-mono">{acc.cli_cmd}</span>.
+            {t("ai.herdrStartDesc")} <span className="font-mono">{acc.cli_cmd}</span>.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Arbeitsverzeichnis (unter /root)</label>
-            <Input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/root/projekt" required />
+            <label className="text-xs font-medium text-muted-foreground">{t("ai.herdrCwdLabel")}</label>
+            <Input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={t("ai.herdrCwdPlaceholder")} required />
           </div>
           {workspaces.length > 0 && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Herdr-Workspace</label>
+              <label className="text-xs font-medium text-muted-foreground">{t("ai.herdrWorkspaceLabel")}</label>
               <select
                 value={workspaceId}
                 onChange={(e) => setWorkspaceId(e.target.value)}
@@ -1522,7 +1581,7 @@ function StartHerdrDialog({
               >
                 {workspaces.map((w) => (
                   <option key={w.workspace_id} value={w.workspace_id}>
-                    {w.label} ({w.workspace_id}){w.focused ? " · aktiv" : ""}
+                    {w.label} ({w.workspace_id}){w.focused ? ` · ${t("common.activeLower")}` : ""}
                   </option>
                 ))}
               </select>
@@ -1530,21 +1589,21 @@ function StartHerdrDialog({
           )}
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Modell (optional)</label>
-              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Standard" />
+              <label className="text-xs font-medium text-muted-foreground">{t("ai.herdrModelLabel")}</label>
+              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("ai.herdrDefaultPlaceholder")} />
             </div>
             {acc.tool !== "codex" && (
               <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Effort (optional)</label>
-                <Input value={effort} onChange={(e) => setEffort(e.target.value)} placeholder="Standard" />
+                <label className="text-xs font-medium text-muted-foreground">{t("ai.herdrEffortLabel")}</label>
+                <Input value={effort} onChange={(e) => setEffort(e.target.value)} placeholder={t("ai.herdrDefaultPlaceholder")} />
               </div>
             )}
           </div>
           {err && <p className="text-xs text-error">{err}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>Abbrechen</Button>
+            <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />} Tab öffnen & starten
+              {busy && <Loader2 className="animate-spin" />} {t("ai.herdrOpenAndStart")}
             </Button>
           </div>
         </form>
@@ -1564,6 +1623,7 @@ function CreateProfileDialog({
   modelHints?: Record<AiTool, string[]>
   onCreated: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const [tool, setTool] = useState<AiTool>("codex")
   const [name, setName] = useState("")
   const [note, setNote] = useState("")
@@ -1587,7 +1647,7 @@ function CreateProfileDialog({
       onOpenChange(false)
       await onCreated()
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Fehler beim Anlegen")
+      setErr(e instanceof Error ? e.message : t("ai.createError"))
     } finally {
       setBusy(false)
     }
@@ -1597,44 +1657,44 @@ function CreateProfileDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Neues KI-Profil anlegen</DialogTitle>
+          <DialogTitle>{t("ai.createTitle")}</DialogTitle>
           <DialogDescription>
-            Erstellt einen isolierten Profilordner mit Verlinkung auf deine globalen Regeln und Skills.
+            {t("ai.createDesc")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
           <div className="flex flex-wrap gap-1.5">
-            {TOOL_ORDER.map((t) => (
+            {TOOL_ORDER.map((toolKey) => (
               <Button
-                key={t}
+                key={toolKey}
                 type="button"
                 size="sm"
-                variant={tool === t ? "default" : "outline"}
-                onClick={() => setTool(t)}
+                variant={tool === toolKey ? "default" : "outline"}
+                onClick={() => setTool(toolKey)}
               >
-                {TOOL_LABEL[t]}
+                {TOOL_LABEL[toolKey]}
               </Button>
             ))}
           </div>
           <Input
-            placeholder="Profilname (z. B. acc1, acc2, firma)"
+            placeholder={t("ai.createNamePlaceholder")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
           <Input
-            placeholder="Notiz / Zweck (optional)"
+            placeholder={t("ai.createNotePlaceholder")}
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
           <div className="grid gap-2 sm:grid-cols-2">
             <Input
-              placeholder="Standard-Modell (optional)"
+              placeholder={t("ai.createModelPlaceholder")}
               value={model}
               onChange={(e) => setModel(e.target.value)}
             />
             <Input
-              placeholder="Effort (low / medium / high / xhigh)"
+              placeholder={t("ai.createEffortPlaceholder")}
               value={effort}
               onChange={(e) => setEffort(e.target.value)}
             />
@@ -1655,9 +1715,9 @@ function CreateProfileDialog({
           ) : null}
           {err && <p className="text-sm text-error">{err}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Abbrechen</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />} Anlegen
+              {busy && <Loader2 className="animate-spin" />} {t("ai.createSubmit")}
             </Button>
           </div>
         </form>
@@ -1677,6 +1737,7 @@ function EditProfileDialog({
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const [enabled, setEnabled] = useState(acc.enabled)
   const [note, setNote] = useState(acc.note || "")
   const [model, setModel] = useState(acc.default_model || "")
@@ -1702,7 +1763,7 @@ function EditProfileDialog({
       })
       await onSaved()
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Fehler beim Speichern")
+      setErr(e instanceof Error ? e.message : t("common.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -1716,18 +1777,18 @@ function EditProfileDialog({
             {TOOL_LABEL[acc.tool]} · {acc.name}
           </DialogTitle>
           <DialogDescription>
-            Profilregeln, Standardmodell und Notiz konfigurieren.
+            {t("ai.editDesc")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
           <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3">
             <Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(Boolean(v))} />
-            <span className="text-sm">Konto aktiv (in Empfehlungen & Usage anzeigen)</span>
+            <span className="text-sm">{t("ai.editActiveLabel")}</span>
           </label>
-          <Input placeholder="Notiz" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Input placeholder={t("ai.editNotePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="grid gap-2 sm:grid-cols-2">
-            <Input placeholder="Standard-Modell" value={model} onChange={(e) => setModel(e.target.value)} />
-            <Input placeholder="Standard-Effort" value={effort} onChange={(e) => setEffort(e.target.value)} />
+            <Input placeholder={t("ai.editModelPlaceholder")} value={model} onChange={(e) => setModel(e.target.value)} />
+            <Input placeholder={t("ai.editEffortPlaceholder")} value={effort} onChange={(e) => setEffort(e.target.value)} />
           </div>
           {modelHints?.length ? (
             <div className="flex flex-wrap gap-1">
@@ -1744,15 +1805,15 @@ function EditProfileDialog({
             </div>
           ) : null}
           <Input
-            placeholder="Erlaubte Modelle (kommagetrennt)"
+            placeholder={t("ai.editAllowedPlaceholder")}
             value={allowed}
             onChange={(e) => setAllowed(e.target.value)}
           />
           {err && <p className="text-sm text-error">{err}</p>}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>Abbrechen</Button>
+            <Button type="button" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />} Speichern
+              {busy && <Loader2 className="animate-spin" />} {t("common.save")}
             </Button>
           </div>
         </form>
@@ -1770,6 +1831,7 @@ function AuthDialog({
   onClose: () => void
   onAuthenticated: () => Promise<void>
 }) {
+  const { t } = useI18n()
   const secretRef = useRef<HTMLTextAreaElement | null>(null)
   const [hasSecret, setHasSecret] = useState(false)
   const [device, setDevice] = useState<{ job_id: string; user_code: string; verification_url: string } | null>(null)
@@ -1791,19 +1853,19 @@ function AuthDialog({
           await onAuthenticated()
         } else if (res.status === "error") {
           clearInterval(timer)
-          setErr(res.error || "Device-Auth fehlgeschlagen")
+          setErr(res.error || t("ai.authDeviceFailed"))
           setPollState("")
         }
       } catch (e) {
         if (!active) return
-        setErr(e instanceof Error ? e.message : "Poll-Fehler")
+        setErr(e instanceof Error ? e.message : t("ai.authPollError"))
       }
     }, 3000)
     return () => {
       active = false
       clearInterval(timer)
     }
-  }, [device, onAuthenticated])
+  }, [device, onAuthenticated, t])
 
   const startDevice = async () => {
     setBusy(true)
@@ -1811,9 +1873,9 @@ function AuthDialog({
     try {
       const res = await api.aiCodexDeviceStart(acc.name)
       setDevice(res)
-      setPollState("Warte auf Bestätigung im Browser …")
+      setPollState(t("ai.authWaitBrowser"))
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Start fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("ai.startFailed"))
     } finally {
       setBusy(false)
     }
@@ -1826,7 +1888,7 @@ function AuthDialog({
       const res = await api.aiClaudeOAuthStart(acc.name)
       setClaudeOAuth({ job_id: res.job_id, auth_url: res.auth_url })
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Claude OAuth Start fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("ai.authClaudeStartFailed"))
     } finally {
       setBusy(false)
     }
@@ -1841,7 +1903,7 @@ function AuthDialog({
       await api.aiClaudeOAuthSubmit(claudeOAuth.job_id, claudeCode)
       await onAuthenticated()
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Claude-Code ungültig")
+      setErr(e instanceof Error ? e.message : t("ai.authClaudeCodeInvalid"))
     } finally {
       setBusy(false)
     }
@@ -1856,7 +1918,7 @@ function AuthDialog({
       await api.aiAuthImport(acc.tool, acc.name, rawSecret)
       await onAuthenticated()
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Import fehlgeschlagen")
+      setErr(e instanceof Error ? e.message : t("ai.authImportFailed"))
     } finally {
       setBusy(false)
     }
@@ -1873,24 +1935,24 @@ function AuthDialog({
     <Dialog open onOpenChange={onClose}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Anmelden: {acc.cli_cmd}</DialogTitle>
+          <DialogTitle>{t("ai.authTitle", { cmd: acc.cli_cmd })}</DialogTitle>
           <DialogDescription>
-            Zugangsdaten werden ausschließlich serverseitig (0600) gespeichert und nie wieder ausgeliefert.
+            {t("ai.authDesc")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
           {acc.tool === "codex" && (
             <div className="space-y-2 rounded-lg border p-3">
-              <div className="text-xs font-medium">OpenAI Device-Auth direkt im Browser</div>
+              <div className="text-xs font-medium">{t("ai.authOpenAiHeading")}</div>
               {!device ? (
                 <Button size="sm" onClick={startDevice} disabled={busy}>
-                  {busy && <Loader2 className="animate-spin" />} Device-Code anfordern
+                  {busy && <Loader2 className="animate-spin" />} {t("ai.authRequestCode")}
                 </Button>
               ) : (
                 <div className="space-y-2 text-xs">
                   <div>
-                    1. Öffne{" "}
+                    {t("ai.authStep1Open")}{" "}
                     <a
                       href={device.verification_url}
                       target="_blank"
@@ -1901,7 +1963,7 @@ function AuthDialog({
                     </a>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span>2. Code:</span>
+                    <span>{t("ai.authStep2Code")}</span>
                     <code className="rounded bg-secondary px-2 py-1 font-mono text-sm font-bold">
                       {device.user_code}
                     </code>
@@ -1918,32 +1980,32 @@ function AuthDialog({
 
           {acc.tool === "claude" && (
             <div className="space-y-2 rounded-lg border p-3">
-              <div className="text-xs font-medium">Claude OAuth direkt im Browser</div>
+              <div className="text-xs font-medium">{t("ai.authClaudeHeading")}</div>
               {!claudeOAuth ? (
                 <Button size="sm" onClick={startClaude} disabled={busy}>
-                  {busy && <Loader2 className="animate-spin" />} Login-Link erzeugen
+                  {busy && <Loader2 className="animate-spin" />} {t("ai.authGenerateLink")}
                 </Button>
               ) : (
                 <form onSubmit={submitClaude} className="space-y-2 text-xs">
                   <div>
-                    1. Öffne{" "}
+                    {t("ai.authStep1Open")}{" "}
                     <a
                       href={claudeOAuth.auth_url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="break-all font-medium underline"
                     >
-                      Anthropic Login öffnen
+                      {t("ai.authOpenAnthropic")}
                     </a>
                   </div>
                   <Input
-                    placeholder="2. Bestätigungscode hier einfügen"
+                    placeholder={t("ai.authPasteCodePlaceholder")}
                     value={claudeCode}
                     onChange={(e) => setClaudeCode(e.target.value)}
                     required
                   />
                   <Button type="submit" size="sm" disabled={busy || !claudeCode.trim()}>
-                    {busy && <Loader2 className="animate-spin" />} Code absenden
+                    {busy && <Loader2 className="animate-spin" />} {t("ai.authSubmitCode")}
                   </Button>
                 </form>
               )}
@@ -1951,29 +2013,29 @@ function AuthDialog({
           )}
 
           <div className="rounded-lg border p-3 text-xs space-y-1">
-            <div className="font-medium">Alternativ im Terminal:</div>
+            <div className="font-medium">{t("ai.authTerminalAlt")}</div>
             <code className="block rounded bg-secondary px-2 py-1.5 font-mono">{cliHint}</code>
           </div>
 
           <form onSubmit={submitImport} className="space-y-2">
             <label className="block text-xs font-medium">
               {acc.tool === "codex"
-                ? "Oder auth.json / API-Key (sk-...) einfügen:"
+                ? t("ai.authImportCodexLabel")
                 : acc.tool === "claude"
-                  ? "Oder .credentials.json / Setup-Token einfügen:"
-                  : "Oder antigravity-oauth-token JSON einfügen:"}
+                  ? t("ai.authImportClaudeLabel")
+                  : t("ai.authImportAgyLabel")}
             </label>
             <textarea
               ref={secretRef}
               className="min-h-24 w-full rounded-md border bg-transparent p-2 font-mono text-base sm:text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              placeholder="{ ... }"
+              placeholder={"{ ... }"}
               onChange={(e) => setHasSecret(e.target.value.trim().length > 0)}
             />
             {err && <p className="text-sm text-error">{err}</p>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={onClose}>Schließen</Button>
+              <Button type="button" variant="outline" onClick={onClose}>{t("common.close")}</Button>
               <Button type="submit" disabled={busy || !hasSecret}>
-                {busy && <Loader2 className="animate-spin" />} Importieren
+                {busy && <Loader2 className="animate-spin" />} {t("ai.authImportBtn")}
               </Button>
             </div>
           </form>
@@ -1996,6 +2058,7 @@ export function AddonSettingsDialog({
   lockedOff: boolean
   onSaved: (next: AiConfig) => Promise<void>
 }) {
+  const { t } = useI18n()
   const [addonEnabled, setAddonEnabled] = useState(config?.addon_enabled ?? true)
   const [includeDefault, setIncludeDefault] = useState(config?.include_default ?? true)
   const [cacheTtl, setCacheTtl] = useState(String(config?.cache_ttl_sec ?? 60))
@@ -2046,7 +2109,7 @@ export function AddonSettingsDialog({
       })
       await onSaved(r.config)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Fehler beim Speichern")
+      setErr(e instanceof Error ? e.message : t("common.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -2056,52 +2119,52 @@ export function AddonSettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>KI-Konten Addon konfigurieren</DialogTitle>
+          <DialogTitle>{t("ai.addonTitle")}</DialogTitle>
           <DialogDescription>
-            Schalte das Addon in {BRAND.brandName} ein/aus und passe Warnschwellen sowie Cache-Dauer an.
+            {t("ai.addonDesc", { brand: BRAND.brandName })}
           </DialogDescription>
         </DialogHeader>
         {lockedOff ? (
           <p className="text-sm text-warning">
-            Durch <code>ENABLE_AI_ACCOUNTS=false</code> in <code>.env</code> gesperrt.
+            {t("ai.addonLockedPre")} <code>{"ENABLE_AI_ACCOUNTS=false"}</code> {t("ai.addonLockedMid")} <code>{".env"}</code> {t("ai.addonLockedPost")}
           </p>
         ) : (
           <form onSubmit={submit} className="space-y-3">
             <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3">
               <Checkbox checked={addonEnabled} onCheckedChange={(v) => setAddonEnabled(Boolean(v))} />
-              <span className="text-sm">KI-Konten-Addon in {BRAND.brandName} anzeigen</span>
+              <span className="text-sm">{t("ai.addonShowInBrand", { brand: BRAND.brandName })}</span>
             </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3">
               <Checkbox checked={includeDefault} onCheckedChange={(v) => setIncludeDefault(Boolean(v))} />
-              <span className="text-sm">Standard-Konten (`~/.claude`, `~/.codex`, `~/.gemini`) einbeziehen</span>
+              <span className="text-sm">{t("ai.addonIncludeDefault")}</span>
             </label>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <label className="space-y-1">
-                <span>5h Warnung (%)</span>
+                <span>{t("ai.addonWarn5h")}</span>
                 <Input type="number" min={1} max={100} value={warn5h} onChange={(e) => setWarn5h(e.target.value)} />
               </label>
               <label className="space-y-1">
-                <span>5h Kritisch (%)</span>
+                <span>{t("ai.addonCrit5h")}</span>
                 <Input type="number" min={1} max={100} value={crit5h} onChange={(e) => setCrit5h(e.target.value)} />
               </label>
               <label className="space-y-1">
-                <span>7d Warnung (%)</span>
+                <span>{t("ai.addonWarn7d")}</span>
                 <Input type="number" min={1} max={100} value={warn7d} onChange={(e) => setWarn7d(e.target.value)} />
               </label>
               <label className="space-y-1">
-                <span>7d Kritisch (%)</span>
+                <span>{t("ai.addonCrit7d")}</span>
                 <Input type="number" min={1} max={100} value={crit7d} onChange={(e) => setCrit7d(e.target.value)} />
               </label>
             </div>
             <label className="block space-y-1 text-xs">
-              <span>API-Cache TTL (Sekunden)</span>
+              <span>{t("ai.addonCacheTtl")}</span>
               <Input type="number" min={15} max={3600} value={cacheTtl} onChange={(e) => setCacheTtl(e.target.value)} />
             </label>
             {err && <p className="text-sm text-error">{err}</p>}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Abbrechen</Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
               <Button type="submit" disabled={busy}>
-                {busy && <Loader2 className="animate-spin" />} Speichern
+                {busy && <Loader2 className="animate-spin" />} {t("common.save")}
               </Button>
             </div>
           </form>

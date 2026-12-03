@@ -1,4 +1,5 @@
 import { barTone, fmtMb, tone } from "@/lib/api"
+import { useI18n } from "@/i18n/core"
 import { cn } from "@/lib/utils"
 
 // Ein Messbalken mit Zahl. Bewusst mit ausgeschriebenem Wert daneben:
@@ -21,6 +22,7 @@ export function Meter({
   hint?: string
   unit?: "size" | "percent"
 }) {
+  const { t, intlLocale } = useI18n()
   const pct = totalMb > 0 ? Math.round((usedMb / totalMb) * 100) : 0
   return (
     <div className="space-y-1">
@@ -37,10 +39,10 @@ export function Meter({
       <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
         <span>
           {unit === "percent" ? (
-            <span className="opacity-80">Auslastung über 1 Sekunde gemessen</span>
+            <span className="opacity-80">{t("common.measured1s")}</span>
           ) : (
             <>
-              {fmtMb(usedMb)} <span className="opacity-80">von {fmtMb(totalMb)}</span>
+              {fmtMb(usedMb, intlLocale)} <span className="opacity-80">{t("common.ofTotal", { total: fmtMb(totalMb, intlLocale) })}</span>
             </>
           )}
         </span>

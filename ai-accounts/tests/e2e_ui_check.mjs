@@ -24,7 +24,7 @@ async function main() {
   const failedRequests = [];
 
   try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 420 } });
+    const context = await browser.newContext({ viewport: { width: 390, height: 420 }, locale: "de-DE" });
     const page = await context.newPage();
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(`console: ${m.text()}`);
@@ -128,14 +128,23 @@ async function main() {
     }, prevLayout);
     await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
 
-    // 1c. Universelle Module, Darstellungsumschalter & Endpunkt-Dialog prüfen (inkl. Anlegen & direktes Löschen aus Module-Dialog)
+    // 1c. Universelle Module, Darstellungs- & Sprachumschalter (DE/EN) & Endpunkt-Dialog prüfen (inkl. Anlegen & direktes Löschen aus Module-Dialog)
     await page.getByRole("button", { name: "Module konfigurieren" }).click();
     await page.getByText("Module verwalten").waitFor({ state: "visible", timeout: 5000 });
     await page.getByRole("button", { name: "Dunkel", exact: true }).click();
     assert(await page.evaluate(() => document.documentElement.classList.contains("dark")), "Dark-Theme-Klasse wurde nicht gesetzt");
     await page.getByRole("button", { name: "Hell", exact: true }).click();
     assert(await page.evaluate(() => document.documentElement.classList.contains("light")), "Light-Theme-Klasse wurde nicht gesetzt");
-    await page.getByRole("button", { name: "System", exact: true }).click();
+    await page.getByRole("group", { name: "Darstellung" }).getByRole("button", { name: "System", exact: true }).click();
+
+    assert((await page.evaluate(() => document.documentElement.lang)) === "de", "Initiale Browser-Sprache DE wurde nicht gesetzt");
+    await page.getByRole("group", { name: "Sprache" }).getByRole("button", { name: "English", exact: true }).click();
+    await page.getByText("Manage modules").waitFor({ state: "visible", timeout: 5000 });
+    assert((await page.evaluate(() => document.documentElement.lang)) === "en", "<html lang> wechselte nicht auf en");
+    assert((await page.title()).includes("Vardlo"), `Unerwarteter EN-Seitentitel: ${await page.title()}`);
+    await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "System", exact: true }).click();
+    await page.getByText("Module verwalten").waitFor({ state: "visible", timeout: 5000 });
+    assert((await page.evaluate(() => document.documentElement.lang)) === "de", "<html lang> kehrte nicht auf de zurück");
     await page.getByRole("button", { name: "Endpunkt hinzufügen" }).waitFor({ state: "visible", timeout: 5000 });
     await page.getByRole("button", { name: "Endpunkt hinzufügen" }).click();
     await page.getByText("Endpunkt hinzufügen").waitFor({ state: "visible", timeout: 5000 });
@@ -302,7 +311,7 @@ async function main() {
     assert((await mainPubLink.count()) === 1 && (await mainPubLink.isVisible()), "Publisher-Link im Hauptseiten-Footer fehlt");
     assert((await mainRepoLink.count()) === 1 && (await mainRepoLink.isVisible()), "GitHub-Link im Hauptseiten-Footer fehlt");
 
-    const authCtx = await browser.newContext({ viewport: { width: 390, height: 600 } });
+    const authCtx = await browser.newContext({ viewport: { width: 390, height: 600 }, locale: "de-DE" });
     try {
       const authPage = await authCtx.newPage();
       await authPage.route("**/api/me", (route) =>

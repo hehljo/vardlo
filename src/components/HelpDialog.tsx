@@ -1,4 +1,5 @@
 import { BRAND } from "@/lib/brand"
+import { useI18n } from "@/i18n/core"
 import { Button } from "@/components/ui/button"
 import { CollapsibleCard } from "@/components/CollapsibleCard"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -15,15 +16,16 @@ export function HelpDialog({
   resetCommand: string
   onOpenSnippets: () => void
 }) {
+  const { t } = useI18n()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4" /> Hilfe
+            <HelpCircle className="h-4 w-4" /> {t("help.title")}
           </DialogTitle>
           <DialogDescription>
-            Kurzanleitung zu Multi-Account-Einrichtung, Endpunkten, Zugang und Oberfläche in {BRAND.brandName}.
+            {t("help.description", { brand: BRAND.brandName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -31,49 +33,56 @@ export function HelpDialog({
           <CollapsibleCard
             id="help.multiaccount_overview"
             defaultOpen={true}
-            title="Multi-Account-Einrichtung"
-            description="Isolierte KI-Profile (codex-p, claude-p, agy-p) & Synchronisation"
+            title={t("help.multiTitle")}
+            description={t("help.multiDesc")}
             headerClassName="py-3"
           >
             <div className="space-y-2.5 text-xs leading-relaxed text-muted-foreground">
               <p>
-                Die Wrapper <code className="font-mono text-foreground">codex-p</code>,{" "}
-                <code className="font-mono text-foreground">claude-p</code> und{" "}
-                <code className="font-mono text-foreground">agy-p</code> trennen pro Profil nur die jeweiligen
-                Login- und Kontodaten (<code className="font-mono text-foreground">CODEX_HOME</code>,{" "}
-                <code className="font-mono text-foreground">CLAUDE_CONFIG_DIR</code>,{" "}
-                <code className="font-mono text-foreground">AGY_PROFILE</code> + eigenes{" "}
-                <code className="font-mono text-foreground">HOME</code>).
+                {t("help.multiIntro1")}{" "}
+                <code className="font-mono text-foreground">{"codex-p"}</code>,{" "}
+                <code className="font-mono text-foreground">{"claude-p"}</code>{" "}
+                {t("help.multiIntro2")}{" "}
+                <code className="font-mono text-foreground">{"agy-p"}</code>{" "}
+                {t("help.multiIntro3")}
+                <code className="font-mono text-foreground">{"CODEX_HOME"}</code>,{" "}
+                <code className="font-mono text-foreground">{"CLAUDE_CONFIG_DIR"}</code>,{" "}
+                <code className="font-mono text-foreground">{"AGY_PROFILE"}</code>{" "}
+                {t("help.multiIntro4")}{" "}
+                <code className="font-mono text-foreground">{"HOME"}</code>).
               </p>
               <ul className="list-disc space-y-1 pl-4">
                 <li>
-                  <strong className="text-foreground">Geteilt:</strong> Skills, Regeln, Hooks und gemeinsame
-                  Einstellungen per Symlink (Linux/macOS) bzw. NTFS-Junction (Windows).
+                  <strong className="text-foreground">{t("help.multiSharedLabel")}</strong>{" "}
+                  {t("help.multiSharedText")}
                 </li>
                 <li>
-                  <strong className="text-foreground">Getrennt:</strong> Tokens, Zugangsdaten und Sitzungsverläufe
-                  bleiben pro Account streng isoliert (Dateirechte <code className="font-mono text-foreground">0600</code>).
+                  <strong className="text-foreground">{t("help.multiIsolatedLabel")}</strong>{" "}
+                  {t("help.multiIsolatedText")}{" "}
+                  <code className="font-mono text-foreground">{"0600"}</code>).
                 </li>
                 <li>
-                  <strong className="text-foreground">Im Dashboard:</strong> Unter{" "}
-                  <strong className="text-foreground">KI-Konten → + Konto</strong> neue Profile anlegen, per
-                  Device-Code oder OAuth anmelden und ungenutzte Konten über{" "}
-                  <strong className="text-foreground">Ausblenden</strong> aus Zählern &amp; Empfehlung herausnehmen.
+                  <strong className="text-foreground">{t("help.multiDashLabel")}</strong>{" "}
+                  {t("help.multiDashPre")}{" "}
+                  <strong className="text-foreground">{t("help.multiDashBold1")}</strong>{" "}
+                  {t("help.multiDashMid")}{" "}
+                  <strong className="text-foreground">{t("help.multiDashBold2")}</strong>{" "}
+                  {t("help.multiDashPost")}
                 </li>
               </ul>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/35 px-3 py-2">
                 <span>
-                  Das fertige Einrichtungs-Prompt für einen neuen Windows-, macOS- oder Linux-PC liegt bei den{" "}
-                  <strong className="text-foreground">Snippets</strong>.
+                  {t("help.multiPromptHintPre")}{" "}
+                  <strong className="text-foreground">{t("help.multiPromptHintBold")}</strong>.
                 </span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  aria-label="KI-Prompt in Snippets öffnen"
+                  aria-label={t("help.openSnippetPrompt")}
                   onClick={onOpenSnippets}
                 >
-                  <Code2 className="h-3.5 w-3.5" /> KI-Prompt in Snippets öffnen
+                  <Code2 className="h-3.5 w-3.5" /> {t("help.openSnippetPrompt")}
                 </Button>
               </div>
             </div>
@@ -82,18 +91,18 @@ export function HelpDialog({
           <CollapsibleCard
             id="help.auth_access"
             defaultOpen={false}
-            title="Anmeldung, Zugang & Passwort-Reset"
-            description="Tailscale-Anmeldung, Zugang ändern und Notfall-Reset per SSH"
+            title={t("help.authTitle")}
+            description={t("help.authDesc")}
             headerClassName="py-3"
           >
             <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
               <p>
-                Über den Tailscale-Proxy erkennt {BRAND.brandName} das angemeldete Gerät automatisch — ohne Sitzungs-Timeout.
+                {t("help.authP1", { brand: BRAND.brandName })}
               </p>
               <p>
-                Über das Schlüssel-Symbol (<strong className="text-foreground">Zugang ändern</strong>) lassen sich
-                Anzeigename und Passwort anpassen. Ist das Passwort vergessen, kann es direkt per SSH auf dem Server
-                zurückgesetzt werden:
+                {t("help.authP2Pre")}
+                <strong className="text-foreground">{t("help.authP2Bold")}</strong>
+                {t("help.authP2Post")}
               </p>
               <code className="block overflow-x-auto whitespace-nowrap rounded-md border bg-secondary/40 px-2.5 py-1.5 font-mono text-[11px] text-foreground">
                 {resetCommand}
@@ -104,19 +113,18 @@ export function HelpDialog({
           <CollapsibleCard
             id="help.hosts_modules"
             defaultOpen={false}
-            title="Endpunkte, Proxmox & Wake-on-LAN"
-            description="Live-Messung ohne Dauer-Polling & geschützte Systemdienste"
+            title={t("help.hostsTitle")}
+            description={t("help.hostsDesc")}
             headerClassName="py-3"
           >
             <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+              <p>{t("help.hostsP1")}</p>
               <p>
-                Alle Werte werden erst beim Öffnen oder manuellen Aktualisieren live erhoben — ohne Hintergrund-Polling.
-              </p>
-              <p>
-                Unter <strong className="text-foreground">Module</strong> (Schieberegler-Symbol) bzw.{" "}
-                <strong className="text-foreground">+ Endpunkt</strong> lassen sich weitere Linux-, Raspberry-Pi-, macOS-
-                und Windows-Systeme per Tailscale-SSH sowie Proxmox anbinden. Geschützte Dienste und „Nur Lesen“-Hosts
-                verhindern versehentliches Stoppen.
+                {t("help.hostsP2Pre")}{" "}
+                <strong className="text-foreground">{t("help.hostsP2Bold1")}</strong>{" "}
+                {t("help.hostsP2Mid")}{" "}
+                <strong className="text-foreground">{t("help.hostsP2Bold2")}</strong>{" "}
+                {t("help.hostsP2Post")}
               </p>
             </div>
           </CollapsibleCard>
@@ -124,27 +132,31 @@ export function HelpDialog({
           <CollapsibleCard
             id="help.layout_pwa"
             defaultOpen={false}
-            title="Anordnung, Darstellung & App-Installation"
-            description="Kacheln sortieren, Hell/Dunkel/System und Smartphone-PWA"
+            title={t("help.layoutTitle")}
+            description={t("help.layoutDesc")}
             headerClassName="py-3"
           >
             <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
               <p>
-                Über <strong className="text-foreground">Anordnen</strong> auf der Übersicht lassen sich Kacheln
-                verschieben, zwischen halber und voller Breite umschalten sowie ein- und ausblenden.
+                {t("help.layoutP1Pre")}{" "}
+                <strong className="text-foreground">{t("help.layoutP1Bold")}</strong>{" "}
+                {t("help.layoutP1Post")}
               </p>
               <p>
-                Das Farbschema (<strong className="text-foreground">System</strong> /{" "}
-                <strong className="text-foreground">Hell</strong> / <strong className="text-foreground">Dunkel</strong>)
-                wird unter <strong className="text-foreground">Module</strong> gewählt. Am Smartphone lässt sich{" "}
-                {BRAND.brandName} über „Zum Home-Bildschirm“ wie eine App installieren.
+                {t("help.layoutP2Pre")}
+                <strong className="text-foreground">{t("help.layoutP2Sys")}</strong> /{" "}
+                <strong className="text-foreground">{t("help.layoutP2Light")}</strong> /{" "}
+                <strong className="text-foreground">{t("help.layoutP2Dark")}</strong>
+                {t("help.layoutP2Mid")}{" "}
+                <strong className="text-foreground">{t("help.layoutP2Mod")}</strong>{" "}
+                {t("help.layoutP2Post", { brand: BRAND.brandName })}
               </p>
             </div>
           </CollapsibleCard>
 
           <div className="flex justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Schließen
+              {t("common.close")}
             </Button>
           </div>
         </div>

@@ -47,6 +47,7 @@ Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: E
 | **Zuklappbare Detail-Cards** | Alle Detail-Karten (`Laufende Sessions`, `Befunde`, `Node`, `Speicher`, `Verlauf`, Konten, VMs) merken ihren Offen-/Zu-Status |
 | **Snippet-Manager** | Eigene Befehle & Prompts mit Titel und Code im Header verwalten — suchen, 1-Klick-kopieren, umbenennen, bearbeiten & löschen (inkl. Auto-Seed für [`README-MULTIACCOUNT.md`](README-MULTIACCOUNT.md)) |
 | **Hilfe & Setup-Guide** | Strukturierter Hilfe-Dialog (`?` im Header) zu Multi-Account, Anmeldung/Passwort-Reset, Endpunkten/Proxmox & Layout/PWA mit direktem Sprung zum Multi-Account-Prompt in den Snippets |
+| **Zweisprachige Oberfläche (DE/EN)** | Automatische Browser-/Systemspracherkennung mit direktem Umschalter **System / Deutsch / English** (Header, Modul-Dialog sowie Login-/Wiederherstellungsansicht) |
 
 ---
 
