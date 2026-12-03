@@ -10,6 +10,7 @@
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Tailscale](https://img.shields.io/badge/Network-Tailscale-242424?logo=tailscale&logoColor=white)
 ![PWA](https://img.shields.io/badge/Mobile-PWA_ready-0B7A6B)
+![License](https://img.shields.io/badge/License-MIT-0B7A6B)
 
 **Vardlo – Deine IT-Zentrale. Deine Systeme. Deine Kontrolle.**
 
@@ -156,3 +157,9 @@ Diese technischen Details sind direkt im Code kommentiert und durch Betriebsmess
 - **Prozess-Elternkette:** `PPID` wird über `/proc/<pid>/status` statt `/proc/<pid>/stat` gelesen (Prozessnamen in Klammern können Leerzeichen enthalten).
 - **Synology DiskStation (DSM):** cgroup v1 (keine Container-Swap-Zahlen), `/usr/local/bin/docker`, kein `sudo` im Batch-SSH, gebündelter Einzelaufruf reduziert Laufzeit unter IO-Last von ~25 s auf ~1–5 s.
 - **Caching:** `inflight`-Deduplizierung verhindert parallele SSH-Stürme auf derselben Messung; abgelaufene Cache-Werte (`stale`) werden sofort ausgeliefert und im Hintergrund erneuert.
+
+---
+
+## Lizenz
+
+Dieses Projekt steht unter der [MIT-Lizenz](LICENSE) (`Copyright (c) 2026 lupfa`). Bereitgestellt „wie besehen“ ohne Gewährleistung — insbesondere bei Eingriffen in Prozesse, Container, Dienste oder Hosts per SSH erfolgt der Betrieb auf eigene Verantwortung.
