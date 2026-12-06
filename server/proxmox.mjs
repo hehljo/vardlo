@@ -279,6 +279,16 @@ export function parseProxmoxPayload(out, cfg = {}) {
   }
 }
 
+export function proxmoxSshArgs(cfg) {
+  validateProxmoxTarget(cfg?.host, cfg?.user)
+  return [
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=8",
+    "-o", "StrictHostKeyChecking=accept-new",
+    `${cfg.user}@${cfg.host}`,
+  ]
+}
+
 export async function snapshotProxmox() {
   const cfg = await getProxmoxConfig()
   if (!cfg.enabled) {
@@ -293,8 +303,9 @@ export async function snapshotProxmox() {
       error: "Proxmox-Host nicht konfiguriert",
     }
   }
+  let sshTarget
   try {
-    validateProxmoxTarget(cfg.host, cfg.user)
+    sshTarget = proxmoxSshArgs(cfg)
   } catch (e) {
     return { host: "proxmox", enabled: true, reachable: false, ts: Date.now(), error: e.message }
   }
@@ -303,13 +314,7 @@ export async function snapshotProxmox() {
   try {
     const r = await run(
       "ssh",
-      [
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=8",
-        "-o", "StrictHostKeyChecking=accept-new",
-        `${cfg.user}@${cfg.host}`,
-        SCRIPT,
-      ],
+      [...sshTarget, SCRIPT],
       { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }
     )
     const parsed = parseProxmoxPayload(r.stdout, cfg)
@@ -335,19 +340,13 @@ export async function controlProxmoxGuest(input) {
   if (!cfg.enabled) throw new Error("Proxmox-Modul ist deaktiviert")
   if (!cfg.allowActions) throw new Error("Steuerung von VMs/Containern ist in den Proxmox-Einstellungen gesperrt")
   if (!cfg.host) throw new Error("Proxmox-Host ist nicht konfiguriert")
-  validateProxmoxTarget(cfg.host, cfg.user)
+  const sshTarget = proxmoxSshArgs(cfg)
   const { type, vmid, action } = validateGuestCommandInput(input)
   const bin = type === "lxc" ? "pct" : "qm"
   try {
     const r = await run(
       "ssh",
-      [
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=8",
-        "-o", "StrictHostKeyChecking=accept-new",
-        `${cfg.user}@${cfg.host}`,
-        `LC_ALL=C ${bin} ${action} ${vmid}`,
-      ],
+      [...sshTarget, `LC_ALL=C ${bin} ${action} ${vmid}`],
       { timeout: 35000, maxBuffer: 1024 * 1024 }
     )
     return { ok: true, type, vmid, action, output: (r.stdout || "").trim().slice(-200) }

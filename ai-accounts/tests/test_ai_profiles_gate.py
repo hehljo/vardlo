@@ -427,6 +427,240 @@ console.log('PROXMOX_OK');
     _assert(res.returncode == 0 and "PROXMOX_OK" in res.stdout, f"Proxmox Gate fehlgeschlagen: {res.stdout} {res.stderr}")
 
 
+def test_proxmox_apps_module() -> None:
+    """Prüft server/proxmox-apps.mjs App-Erkennung, Versionsvergleich, OCI/Helper & Sabotagen."""
+    sample_probe = "\n".join([
+        "###START",
+        "###PCTLIST",
+        "VMID       Status     Lock         Name",
+        "102        running                 immich",
+        "103        stopped                 hermesagent",
+        "104        running                 adguard",
+        "###CONFS",
+        "CONF\t102\tamd64\timmich\t\tdebian\t\t",
+        "CONF\t103\tamd64\thermesagent\tagent;community-script\tdebian\thermesagent\tHermes Agent",
+        "CONF\t104\tamd64\tadguard\tadblock;community-script\tdebian\tadguard\tAdguard",
+        "###GUEST_START 102",
+        "###OS",
+        "ID=debian",
+        "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"",
+        "VERSION_ID=\"13\"",
+        "###HELPER",
+        "###DOCKER",
+        "HAS_DOCKER=1",
+        "---COMPOSE",
+        json.dumps([{"Name": "immich", "Status": "running(2)", "ConfigFiles": "/opt/immich/docker-compose.yml"}]),
+        "---CONTAINERS",
+        json.dumps({
+            "id": "c1",
+            "name": "/immich_server",
+            "state": "running",
+            "running": True,
+            "configImage": "ghcr.io/immich-app/immich-server:v3",
+            "imageId": "sha256:1111",
+            "labels": {
+                "com.docker.compose.project": "immich",
+                "com.docker.compose.project.config_files": "/opt/immich/docker-compose.yml",
+                "com.docker.compose.service": "immich-server",
+                "org.opencontainers.image.title": "immich",
+                "org.opencontainers.image.version": "v3.3.3",
+            },
+        }),
+        json.dumps({
+            "id": "c2",
+            "name": "/holz-planer",
+            "state": "exited",
+            "running": False,
+            "configImage": "holz-holz-planer",
+            "imageId": "sha256:2222",
+            "labels": {
+                "com.docker.compose.project": "holz",
+                "com.docker.compose.project.config_files": "/opt/holz/docker-compose.yml",
+                "com.docker.compose.service": "holz-planer",
+            },
+        }),
+        "---IMAGES",
+        json.dumps({
+            "id": "sha256:1111",
+            "repoDigests": ["ghcr.io/immich-app/immich-server@sha256:1111"],
+            "labels": {"org.opencontainers.image.version": "v3.3.3"},
+        }),
+        json.dumps({
+            "id": "sha256:2222",
+            "repoDigests": ["holz-holz-planer@sha256:2222"],
+            "labels": {},
+        }),
+        "###GUEST_END 102",
+        "###GUEST_START 104",
+        "###OS",
+        "ID=debian",
+        "VERSION_ID=\"13\"",
+        "###HELPER",
+        "HAS_UPDATE=1",
+        "export SCRIPT_SLUG=\"adguard\"",
+        "export UPDATE_SCRIPT_NAME=\"adguard\"",
+        "export COMMUNITY_SCRIPTS_URL=\"https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main\"",
+        "VERFILE\t/root/.adguardhome\t0.107.79",
+        "###DOCKER",
+        "###GUEST_END 104",
+        "###END",
+    ])
+
+    ct_adguard_sample = "\n".join([
+        "# Github: https://github.com/AdguardTeam/AdGuardHome",
+        "APP=\"Adguard\"",
+        "update_deb_based() { msg_error \"Adguard Home can only be updated via the user interface.\"; }",
+        "update_alpine() { $STD /opt/AdGuardHome/AdGuardHome --update; }",
+    ])
+
+    js = f"""
+import {{
+  parseProxmoxAppsProbe,
+  parseImageRef,
+  isVersionPinnedTag,
+  compareVersions,
+  parseHelperScriptMeta,
+  validateComposeFiles,
+  validateProxmoxAppActionInput,
+  buildAppUpdateCommand,
+  buildProxmoxAppsModel,
+  checkOciImageStatus,
+}} from './server/proxmox-apps.mjs';
+
+const parsed = parseProxmoxAppsProbe({json.dumps(sample_probe)});
+if (parsed.length !== 3) throw new Error('Erwartet 3 LXC-Gäste, erhalten: ' + parsed.length);
+
+// Gesund: Image-Ref-Parsing & Pinning
+const imRef = parseImageRef('ghcr.io/immich-app/immich-server:v3', ['ghcr.io/immich-app/immich-server@sha256:1111']);
+if (imRef.registry !== 'ghcr.io' || imRef.repo !== 'immich-app/immich-server' || imRef.tag !== 'v3' || imRef.localOnly) {{
+  throw new Error('parseImageRef Immich falsch: ' + JSON.stringify(imRef));
+}}
+const locRef = parseImageRef('holz-holz-planer', []);
+if (!locRef.localOnly) throw new Error('Lokales Image nicht erkannt');
+if (isVersionPinnedTag('v3') || !isVersionPinnedTag('v2.197.0') || !isVersionPinnedTag('2.10.2-alpine')) {{
+  throw new Error('isVersionPinnedTag falsch');
+}}
+
+// Gesund: Versionsvergleich
+if (compareVersions('0.107.79', 'v1.0.1') >= 0) throw new Error('0.107.79 < v1.0.1 fehlgeschlagen');
+if (compareVersions('v3.3.3', 'v3.4.2') >= 0) throw new Error('v3.3.3 < v3.4.2 fehlgeschlagen');
+if (compareVersions('v3.4.2', '3.4.2') !== 0) throw new Error('v3.4.2 == 3.4.2 fehlgeschlagen');
+if (compareVersions('v1.0.1', 'v1.0.1-b.1') <= 0) throw new Error('Stable > Pre-Release fehlgeschlagen');
+if (compareVersions('v2.10.2', 'v2.9.9') <= 0) throw new Error('Semver 2.10 > 2.9 fehlgeschlagen');
+
+// Gesund: Helper-Script-Metadaten
+const meta = parseHelperScriptMeta({json.dumps(ct_adguard_sample)}, 'adguard');
+if (meta.githubRepo !== 'AdguardTeam/AdGuardHome' || !meta.uiOnly || meta.selfUpdateBin !== '/opt/AdGuardHome/AdGuardHome') {{
+  throw new Error('parseHelperScriptMeta falsch: ' + JSON.stringify(meta));
+}}
+
+// Gesund: Update-Befehle & Validierung
+const actOk = validateProxmoxAppActionInput({{ vmid: '102', appId: 'compose:immich' }});
+if (actOk.vmid !== 102) throw new Error('Validierung vmid fehlgeschlagen');
+const cmdCompose = buildAppUpdateCommand({{ vmid: 102, sourceType: 'docker-compose', composeFiles: ['/opt/immich/docker-compose.yml'] }});
+if (!cmdCompose.command.includes('pct exec 102') || !cmdCompose.command.includes('docker compose')) {{
+  throw new Error('Compose-Befehl falsch: ' + cmdCompose.command);
+}}
+
+// Gesund: End-to-End Modellaufbau mit gemockten Registries/GitHub
+const origFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {{
+  const u = String(url);
+  if (u.includes('ghcr.io/token')) {{
+    return new Response(JSON.stringify({{ token: 'tok_test' }}), {{ status: 200 }});
+  }}
+  if (u.includes('ghcr.io/v2/immich-app/immich-server/manifests/v3')) {{
+    return new Response(JSON.stringify({{
+      manifests: [{{ platform: {{ os: 'linux', architecture: 'amd64' }}, digest: 'sha256:9999' }}]
+    }}), {{ status: 200, headers: {{ 'docker-content-digest': 'sha256:8888' }} }});
+  }}
+  if (u.includes('ghcr.io/v2/immich-app/immich-server/manifests/sha256:9999')) {{
+    return new Response(JSON.stringify({{ config: {{ digest: 'sha256:cfg1' }} }}), {{ status: 200 }});
+  }}
+  if (u.includes('ghcr.io/v2/immich-app/immich-server/blobs/sha256:cfg1')) {{
+    return new Response(JSON.stringify({{ config: {{ Labels: {{ 'org.opencontainers.image.version': 'v3.4.2' }} }} }}), {{ status: 200 }});
+  }}
+  if (u.includes('community-scripts.org/api/update-info?slug=adguard')) {{
+    return new Response(JSON.stringify({{ slug: 'adguard', state: 'active', name: 'AdGuard Home', updateable: true }}), {{ status: 200 }});
+  }}
+  if (u.includes('community-scripts.org/api/update-info?slug=hermesagent')) {{
+    return new Response(JSON.stringify({{ slug: 'hermesagent', state: 'deleted', name: 'Hermes Agent', message: 'Removed' }}), {{ status: 200 }});
+  }}
+  if (u.includes('/ct/adguard.sh')) {{
+    return new Response({json.dumps(ct_adguard_sample)}, {{ status: 200 }});
+  }}
+  if (u.includes('/ct/hermesagent.sh')) {{
+    return new Response('APP="Hermes Agent"', {{ status: 200 }});
+  }}
+  if (u.includes('api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest')) {{
+    return new Response(JSON.stringify({{ tag_name: 'v1.0.1' }}), {{ status: 200 }});
+  }}
+  return new Response('Not Found', {{ status: 404 }});
+}};
+
+try {{
+  const apps = await buildProxmoxAppsModel(parsed, {{ force: true }});
+  const immich = apps.find((a) => a.id === 'compose:immich');
+  const holz = apps.find((a) => a.id === 'compose:holz');
+  const adguard = apps.find((a) => a.id === 'helper:adguard');
+  const hermes = apps.find((a) => a.id === 'helper:hermesagent');
+
+  if (!immich || immich.currentVersion !== 'v3.3.3' || immich.availableVersion !== 'v3.4.2' || !immich.updateAvailable || !immich.updateSupported) {{
+    throw new Error('Immich-Erkennung fehlgeschlagen: ' + JSON.stringify(immich));
+  }}
+  if (!holz || holz.updateSupported || holz.updateAvailable) {{
+    throw new Error('Holz lokal-only fehlgeschlagen: ' + JSON.stringify(holz));
+  }}
+  if (!adguard || adguard.currentVersion !== 'v0.107.79' || adguard.availableVersion !== 'v1.0.1' || !adguard.updateAvailable || adguard.sourceType !== 'helper-self-update') {{
+    throw new Error('AdGuard-Erkennung fehlgeschlagen: ' + JSON.stringify(adguard));
+  }}
+  if (!hermes || hermes.updateSupported) {{
+    throw new Error('Gestoppter Container darf kein Update erlauben: ' + JSON.stringify(hermes));
+  }}
+
+  // Sabotage PA5: SSRF-Schutz gegen interne Metadaten-URL in WWW-Authenticate
+  globalThis.fetch = async () => new Response('Unauthorized', {{
+    status: 401,
+    headers: {{ 'www-authenticate': 'Bearer realm="https://169.254.169.254/token",service="evil"' }},
+  }});
+  const ssrfRes = await checkOciImageStatus('ghcr.io/evil/app:latest', {{ localDigests: ['sha256:aaa'], force: true }});
+  if (ssrfRes.updateAvailable || !ssrfRes.checkError) {{
+    throw new Error('Sabotage PA5 (SSRF) nicht blockiert: ' + JSON.stringify(ssrfRes));
+  }}
+}} finally {{
+  globalThis.fetch = origFetch;
+}}
+
+// Sabotage PA1: unvollständige Probe-Antwort ohne ###END
+let pa1 = false;
+try {{ parseProxmoxAppsProbe('###START\\n###PCTLIST'); }} catch {{ pa1 = true; }}
+if (!pa1) throw new Error('Sabotage PA1 fehlgeschlagen: fehlendes ###END akzeptiert');
+
+// Sabotage PA2: Path-Traversal & Command-Injection im Compose-Pfad
+let pa2a = false, pa2b = false;
+try {{ validateComposeFiles(['/opt/immich/../../etc/passwd.yml']); }} catch {{ pa2a = true; }}
+try {{ validateComposeFiles(['/opt/immich/docker-compose.yml; rm -rf /']); }} catch {{ pa2b = true; }}
+if (!pa2a || !pa2b) throw new Error('Sabotage PA2 fehlgeschlagen');
+
+// Sabotage PA3: Ungültige VMID / AppID
+let pa3a = false, pa3b = false, pa3c = false;
+try {{ validateProxmoxAppActionInput({{ vmid: '102; id', appId: 'compose:immich' }}); }} catch {{ pa3a = true; }}
+try {{ validateProxmoxAppActionInput({{ vmid: 102, appId: 'compose:immich; whoami' }}); }} catch {{ pa3b = true; }}
+try {{ validateProxmoxAppActionInput({{ vmid: 102, appId: '--help' }}); }} catch {{ pa3c = true; }}
+if (!pa3a || !pa3b || !pa3c) throw new Error('Sabotage PA3 fehlgeschlagen');
+
+// Sabotage PA4: Unsicherer Updater-Pfad / unbekannter App-Typ
+let pa4a = false, pa4b = false;
+try {{ buildAppUpdateCommand({{ vmid: 104, sourceType: 'helper-self-update', selfUpdateBin: '/opt/bad;id' }}); }} catch {{ pa4a = true; }}
+try {{ buildAppUpdateCommand({{ vmid: 104, sourceType: 'unknown-type' }}); }} catch {{ pa4b = true; }}
+if (!pa4a || !pa4b) throw new Error('Sabotage PA4 fehlgeschlagen');
+
+console.log('PROXMOX_APPS_OK');
+"""
+    res = subprocess.run(["node", "--input-type=module", "-e", js], cwd=str(REPO_DIR), capture_output=True, text=True, timeout=15)
+    _assert(res.returncode == 0 and "PROXMOX_APPS_OK" in res.stdout, f"Proxmox-Apps Gate fehlgeschlagen: {res.stdout} {res.stderr}")
+
+
 def test_dashboard_layout() -> None:
     """Prüft server/layout.mjs Persistenz & Validierung (Gesund-Lauf + Sabotagen)."""
     with tempfile.TemporaryDirectory(prefix="layout_gate_") as tmp_str:
@@ -1515,6 +1749,7 @@ def main() -> int:
     test_healthy_codex_and_claude_isolation()
     test_vps_volumes_collector()
     test_proxmox_module()
+    test_proxmox_apps_module()
     test_dashboard_layout()
     test_endpoints_and_remote_collector()
     test_snippets_store()

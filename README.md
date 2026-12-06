@@ -40,7 +40,7 @@ Traditional monitoring stacks often fail homelab and VPS setups in two ways: the
 | **VPS & DiskStation** | Live RAM, swap, CPU load including real `ioWaitPct`, local block devices/volumes (`df -PB1 -l`), process & container controls, disk browser (`du` tree) |
 | **Universal Endpoints** | Agentless Tailscale SSH modules for **Linux, Raspberry Pi** (including temperature, `vcgencmd get_throttled`, failed `systemd` units), **macOS**, and **Windows** |
 | **Findings Engine** | Strict, low-noise thresholds for long-running processes, `journald` size, cache directories, stale dev servers, duplicate MCP servers, swap balance, and full volumes |
-| **Proxmox VE *(optional module)*** | Batched on-demand SSH fetch (`pvesh get /cluster/resources`) — node status, storage usage, and LXC/QEMU overview with confirmed start, reboot, and shutdown |
+| **Proxmox VE *(optional module)*** | Batched on-demand SSH fetch (`pvesh get /cluster/resources`) — node status, storage usage, LXC/QEMU overview with confirmed start, reboot, and shutdown, plus dynamic LXC app discovery (**Docker Compose** & **Proxmox Helper Scripts**) with installed vs. available version comparison (OCI registry & GitHub releases) and confirmed live-streamed updates |
 | **AI Accounts Hub *(optional module)*** | Unified overview & profile management for **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)**, and **Codex CLI (`codex-p`)** including 5h/7d quotas, device-auth/OAuth, active sessions, direct Herdr tab launch, hiding disabled accounts, and cached global reset forecasts & timelines (`codex-reset.com` / `claude-resets.com`) |
 | **Wake-on-LAN** | Sends magic packets via DiskStation into the local LAN followed by TCP port checks (`3389`, `445`, `135`) with live wait feedback |
 | **Flexible Dashboard** | Drag-and-drop or touch-arrow (`↑` / `↓`) tile reordering, `Half` / `Full` width toggle, and visibility controls synced across devices |
@@ -61,7 +61,7 @@ Traditional monitoring stacks often fail homelab and VPS setups in two ways: the
 | [`server/endpoints.mjs`](server/endpoints.mjs) | Universal endpoint registry (`.data/endpoints.json`) & Tailscale peer discovery |
 | [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentless SSH collectors for Linux, Raspberry Pi, macOS, and Windows |
 | [`server/findings.mjs`](server/findings.mjs) | Findings engine with strict thresholds and `journald` vacuuming |
-| [`server/proxmox.mjs`](server/proxmox.mjs) | Optional Proxmox module (`pvesh` over SSH, `pct`/`qm` control, `.data/proxmox.json`) |
+| [`server/proxmox.mjs`](server/proxmox.mjs), [`server/proxmox-apps.mjs`](server/proxmox-apps.mjs) | Optional Proxmox module (`pvesh` over SSH, `pct`/`qm` control, `.data/proxmox.json`) plus dynamic LXC app & version discovery and streamed updates (`pct exec`) |
 | [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN via DiskStation (Python UDP broadcast + TCP port probe) |
 | [`server/layout.mjs`](server/layout.mjs) | Persistent tile layout & detail card states (`.data/layout.json`) |
 | [`server/snippets.mjs`](server/snippets.mjs) | Persistent snippet manager (`.data/snippets.json`) |
@@ -138,7 +138,7 @@ A ready-to-paste AI setup prompt for provisioning a new **Windows, macOS, or Lin
 - **Strict network binding:** The Express server binds exclusively to `127.0.0.1` and the Tailscale IPv4 address — never `0.0.0.0`.
 - **Server-side execution guards:** Protected system services and containers are rejected on the server, not merely disabled in the UI; the dashboard protects its own process tree.
 - **No secret leaks:** Credentials, tokens, and password hashes stay on the host with `0600` permissions (`.env`, `.data/`, `~/.config/ai-accounts/`) and are never returned to browser responses or the action log.
-- **Validated SSH parameters:** Hostnames, usernames, VMIDs (`^\d{1,7}$`), actions, and card/snippet IDs are strictly validated against allowlists/regexes server-side.
+- **Validated SSH parameters:** Hostnames, usernames, VMIDs (`^\d{1,7}$`), actions, app IDs, Compose file paths, and card/snippet IDs are strictly validated against allowlists/regexes server-side; app updates always re-probe live container state instead of trusting client paths.
 - **Auth, password reset & rate limiting:** Tailscale proxy headers are only trusted over loopback (`127.0.0.1` / `::1`); login and action routes are rate-limited. Forgotten passwords can be reset over SSH via `npm run reset-password` (`node server/reset-password.mjs`), writing atomically (`0600`) while preserving `sessionSecret`.
 
 ---

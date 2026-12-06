@@ -4,6 +4,8 @@ import {
   fmtMb,
   type AddonState,
   type ProxmoxAddonState,
+  type ProxmoxApp,
+  type ProxmoxAppsResponse,
   type ProxmoxGuest,
   type ProxmoxStatusResponse,
   type ProxmoxTileData,
@@ -23,10 +25,13 @@ import {
   AlertTriangle,
   Boxes,
   Check,
+  ChevronDown,
   ChevronRight,
   Cpu,
+  Download,
   HardDrive,
   Loader2,
+  Package,
   Play,
   Power,
   RefreshCw,
@@ -122,20 +127,261 @@ export function ProxmoxTile({
   )
 }
 
+function appSourceKey(
+  sourceType: ProxmoxApp["sourceType"]
+): "proxmox.appSourceCompose" | "proxmox.appSourceDocker" | "proxmox.appSourceOs" | "proxmox.appSourceHelper" {
+  switch (sourceType) {
+    case "docker-compose":
+      return "proxmox.appSourceCompose"
+    case "docker-container":
+      return "proxmox.appSourceDocker"
+    case "helper-os":
+      return "proxmox.appSourceOs"
+    default:
+      return "proxmox.appSourceHelper"
+  }
+}
+
+function ProxmoxAppRow({
+  app,
+  allowActions,
+  onUpdateClick,
+}: {
+  app: ProxmoxApp
+  allowActions: boolean
+  onUpdateClick: (app: ProxmoxApp) => void
+}) {
+  const { t } = useI18n()
+  const [servicesOpen, setServicesOpen] = useState(false)
+  const hasServices = (app.services?.length ?? 0) > 1
+  const currentLabel = app.currentVersion || t("proxmox.appUnknownVersion")
+  const availLabel = app.availableVersion || (app.updateAvailable ? t("proxmox.appUpdateReady") : currentLabel)
+
+  return (
+    <div className="rounded-md border border-border/70 bg-muted/25 p-2.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-medium">{app.name}</span>
+            <Badge variant="outline" className="text-[11px]">
+              {t(appSourceKey(app.sourceType))}
+            </Badge>
+            {app.updateAvailable ? (
+              <Badge variant="warn" className="text-[11px]">
+                {t("proxmox.appUpdateReady")}
+              </Badge>
+            ) : app.currentVersion && app.updateSupported && !app.checkError ? (
+              <Badge variant="ok" className="text-[11px]">
+                {t("proxmox.appUpToDate")}
+              </Badge>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span>
+              {t("proxmox.appCurrent")}: <span className="font-mono text-foreground">{currentLabel}</span>
+            </span>
+            {app.availableVersion && (
+              <span>
+                {t("proxmox.appAvailable")}:{" "}
+                <span className={cn("font-mono", app.updateAvailable ? "font-semibold text-warning" : "text-foreground")}>
+                  {availLabel}
+                </span>
+              </span>
+            )}
+            {app.updateNote && <span>{app.updateNote}</span>}
+            {!app.updateNote && app.checkError && <span className="text-warning">{app.checkError}</span>}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasServices && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 px-2 text-xs"
+              onClick={() => setServicesOpen((v) => !v)}
+            >
+              {t("proxmox.appServicesBtn", { count: app.services!.length })}
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", servicesOpen && "rotate-180")} />
+            </Button>
+          )}
+          {allowActions && app.updateSupported && (
+            <Button
+              type="button"
+              size="sm"
+              variant={app.updateAvailable ? "default" : "outline"}
+              onClick={() => onUpdateClick(app)}
+            >
+              {app.updateAvailable ? <Download /> : <RefreshCw />}
+              {app.updateAvailable && app.availableVersion
+                ? t("proxmox.appUpdateToBtn", { version: app.availableVersion })
+                : t("proxmox.appUpdateBtn")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {hasServices && servicesOpen && (
+        <div className="grid gap-1 border-t border-border/50 pt-2 text-xs">
+          {app.services!.map((svc) => (
+            <div key={svc.containerName} className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+              <span className="truncate font-mono text-[11px] text-foreground">{svc.name}</span>
+              <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                <span>{svc.currentVersion || "—"}</span>
+                {svc.updateAvailable && svc.availableVersion && (
+                  <span className="font-semibold text-warning">→ {svc.availableVersion}</span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProxmoxAppUpdateDialog({
+  app,
+  onClose,
+}: {
+  app: ProxmoxApp
+  onClose: (didUpdate: boolean) => void
+}) {
+  const { t } = useI18n()
+  const [phase, setPhase] = useState<"confirm" | "running" | "done">("confirm")
+  const [logs, setLogs] = useState<string[]>([])
+  const [result, setResult] = useState<{ ok: boolean; reason?: string; app?: ProxmoxApp } | null>(null)
+
+  const startUpdate = async () => {
+    setPhase("running")
+    setLogs([])
+    setResult(null)
+    try {
+      const res = await api.proxmoxAppUpdateStream(app.vmid, app.id, (ev) => {
+        if (ev.typ === "info" || ev.typ === "log") {
+          setLogs((prev) => [...prev.slice(-199), ev.line])
+        }
+      })
+      setResult({ ok: res.ok, reason: res.reason, app: res.app })
+    } catch (e) {
+      setResult({ ok: false, reason: e instanceof Error ? e.message : t("proxmox.appUpdateFailed") })
+    } finally {
+      setPhase("done")
+    }
+  }
+
+  const busy = phase === "running"
+  const canConfirmVersions = Boolean(app.currentVersion && app.availableVersion && app.currentVersion !== app.availableVersion)
+
+  return (
+    <Dialog open onOpenChange={() => !busy && onClose(Boolean(result?.ok))}>
+      <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t("proxmox.appConfirmTitle", { name: app.name })}</DialogTitle>
+          <DialogDescription>
+            {canConfirmVersions
+              ? t("proxmox.appConfirmDesc", {
+                  guest: app.guestName,
+                  vmid: app.vmid,
+                  current: app.currentVersion,
+                  available: app.availableVersion,
+                })
+              : t("proxmox.appConfirmDescGeneric", {
+                  name: app.name,
+                  guest: app.guestName,
+                  vmid: app.vmid,
+                })}
+          </DialogDescription>
+        </DialogHeader>
+
+        {phase !== "confirm" && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs font-medium">
+              {busy ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                  <span>{t("proxmox.appUpdating")}</span>
+                </>
+              ) : result?.ok ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-success" />
+                  <span className="text-success">
+                    {t("proxmox.appUpdateDone")}
+                    {result.app?.currentVersion ? ` (${result.app.currentVersion})` : ""}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 text-error" />
+                  <span className="text-error">{result?.reason || t("proxmox.appUpdateFailed")}</span>
+                </>
+              )}
+            </div>
+
+            {logs.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-muted-foreground">{t("proxmox.appLogOutput")}</div>
+                <pre className="max-h-60 overflow-y-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+                  {logs.join("\n")}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          {phase === "confirm" ? (
+            <>
+              <Button variant="outline" onClick={() => onClose(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button onClick={startUpdate}>
+                <Download /> {t("common.confirm")}
+              </Button>
+            </>
+          ) : (
+            <Button variant={result?.ok ? "default" : "outline"} disabled={busy} onClick={() => onClose(Boolean(result?.ok))}>
+              {busy && <Loader2 className="animate-spin" />}
+              {t("proxmox.appClose")}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<AddonState>) => void }) {
   const { t, intlLocale } = useI18n()
   const [data, setData] = useState<ProxmoxStatusResponse | null>(null)
+  const [appsData, setAppsData] = useState<ProxmoxAppsResponse | null>(null)
+  const [appsBusy, setAppsBusy] = useState(true)
   const [filter, setFilter] = useState<"all" | "running" | "stopped">("all")
   const [busy, setBusy] = useState(true)
   const [err, setErr] = useState("")
   const [toast, setToast] = useState("")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [pendingAction, setPendingAction] = useState<{ guest: ProxmoxGuest; action: "start" | "shutdown" | "reboot" } | null>(null)
+  const [pendingAppUpdate, setPendingAppUpdate] = useState<ProxmoxApp | null>(null)
   const [acting, setActing] = useState(false)
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
     setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 3500)
+  }, [])
+
+  const refreshApps = useCallback(async (force = false) => {
+    setAppsBusy(true)
+    try {
+      const res = await api.proxmoxApps(force)
+      setAppsData(res)
+    } catch {
+      // App-Erkennung ist ergänzend; Hauptansicht bleibt nutzbar
+    } finally {
+      setAppsBusy(false)
+    }
   }, [])
 
   const load = useCallback(async (force = false) => {
@@ -144,12 +390,15 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
     try {
       const res = await api.proxmox(force)
       setData(res)
+      if (force && res.enabled && res.reachable) {
+        void refreshApps(true)
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("common.fetchFailed"))
     } finally {
       setBusy(false)
     }
-  }, [t])
+  }, [refreshApps, t])
 
   useEffect(() => {
     let active = true
@@ -162,6 +411,14 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
       })
       .finally(() => {
         if (active) setBusy(false)
+      })
+    api.proxmoxApps(false)
+      .then((res) => {
+        if (active) setAppsData(res)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAppsBusy(false)
       })
     return () => {
       active = false
@@ -202,6 +459,14 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
     if (filter === "stopped") return !g.running
     return true
   })
+
+  const appsByVmid = new Map<number, ProxmoxApp[]>()
+  for (const app of appsData?.apps || []) {
+    const list = appsByVmid.get(app.vmid) || []
+    list.push(app)
+    appsByVmid.set(app.vmid, list)
+  }
+  const updatableApps = (appsData?.apps || []).filter((a) => a.updateAvailable && a.updateSupported)
 
   return (
     <div className="space-y-3">
@@ -320,10 +585,48 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                 {t("proxmox.filterStopped", { count: data.summary?.stopped ?? 0 })}
               </Button>
             </div>
+            <Button size="sm" variant="outline" onClick={() => refreshApps(true)} disabled={appsBusy}>
+              <RefreshCw className={cn(appsBusy && "animate-spin")} /> {t("proxmox.appsRefresh")}
+            </Button>
           </div>
 
+          {updatableApps.length > 0 && (
+            <Card className="border-warning/40 bg-warning/5">
+              <CardContent className="flex flex-wrap items-center justify-between gap-2 pt-4">
+                <div className="flex items-center gap-2 text-sm font-medium text-warning">
+                  <Package className="h-4 w-4 shrink-0" />
+                  <span>
+                    {updatableApps.length === 1
+                      ? t("proxmox.appsUpdateBadge", { count: 1 })
+                      : t("proxmox.appsUpdatesBanner", { count: updatableApps.length })}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {updatableApps.map((app) => (
+                    <Button
+                      key={`${app.vmid}:${app.id}`}
+                      size="sm"
+                      variant="outline"
+                      disabled={data.allowActions === false}
+                      onClick={() => setPendingAppUpdate(app)}
+                    >
+                      <Download />
+                      <span>{app.name}</span>
+                      {app.availableVersion && (
+                        <span className="font-mono text-xs text-warning">{app.availableVersion}</span>
+                      )}
+                    </Button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           <div className="grid gap-2.5">
-            {guests.map((g) => (
+            {guests.map((g) => {
+              const guestApps = g.type === "lxc" ? (appsByVmid.get(g.vmid) || []) : []
+              const guestUpdateCount = guestApps.filter((a) => a.updateAvailable && a.updateSupported).length
+              return (
               <CollapsibleCard
                 key={g.id}
                 id={`pve.guest.${g.id}`}
@@ -339,6 +642,13 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                     <Badge variant="outline" className="font-mono">
                       {g.type.toUpperCase()} {g.vmid}
                     </Badge>
+                    {guestUpdateCount > 0 && (
+                      <Badge variant="warn">
+                        {guestUpdateCount === 1
+                          ? t("proxmox.appsUpdateBadge", { count: 1 })
+                          : t("proxmox.appsUpdatesBadge", { count: guestUpdateCount })}
+                      </Badge>
+                    )}
                     {g.running && g.uptimeSec > 0 && (
                       <span className="text-xs font-normal text-muted-foreground">
                         {fmtUptime(g.uptimeSec)}
@@ -369,6 +679,30 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                       ram: fmtMb(g.memTotalMb, intlLocale),
                       disk: fmtMb(g.diskTotalMb, intlLocale),
                     })}
+                  </div>
+                )}
+
+                {g.type === "lxc" && (guestApps.length > 0 || (g.running && appsBusy && !appsData)) && (
+                  <div className="space-y-1.5 border-t border-border/50 pt-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Package className="h-3.5 w-3.5" />
+                      <span>{t("proxmox.appsTitle")}</span>
+                      {appsBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                    </div>
+                    {guestApps.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {guestApps.map((app) => (
+                          <ProxmoxAppRow
+                            key={app.id}
+                            app={app}
+                            allowActions={data.allowActions !== false}
+                            onUpdateClick={setPendingAppUpdate}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t("proxmox.appsLoading")}</p>
+                    )}
                   </div>
                 )}
 
@@ -403,7 +737,8 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                   </div>
                 )}
               </CollapsibleCard>
-            ))}
+              )
+            })}
           </div>
         </>
       )}
@@ -437,6 +772,21 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
             </div>
           </DialogContent>
         </Dialog>
+      )}
+
+      {pendingAppUpdate && (
+        <ProxmoxAppUpdateDialog
+          app={pendingAppUpdate}
+          onClose={(didUpdate) => {
+            const name = pendingAppUpdate.name
+            setPendingAppUpdate(null)
+            if (didUpdate) {
+              notify(t("proxmox.appUpdateNotice", { name }))
+              void refreshApps(true)
+              void load(true)
+            }
+          }}
+        />
       )}
 
       {settingsOpen && (

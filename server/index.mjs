@@ -9,6 +9,7 @@ import session from "express-session"
 import FileStoreFactory from "session-file-store"
 import helmet from "helmet"
 import rateLimit from "express-rate-limit"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { networkInterfaces } from "node:os"
 
@@ -33,6 +34,7 @@ import * as aiAccounts from "./ai-accounts.mjs"
 import { CODEX_RESET_SOURCE, getCodexResetStatus } from "./codex-reset.mjs"
 import { CLAUDE_RESET_SOURCE, getClaudeResetStatus } from "./claude-reset.mjs"
 import * as proxmox from "./proxmox.mjs"
+import * as proxmoxApps from "./proxmox-apps.mjs"
 import * as endpointsStore from "./endpoints.mjs"
 import * as layoutStore from "./layout.mjs"
 import * as snippetsStore from "./snippets.mjs"
@@ -1043,6 +1045,7 @@ app.post("/api/proxmox/config", requireAuth, actionLimiter, async (req, res) => 
   try {
     const cfg = await proxmox.updateProxmoxConfig(req.body || {})
     cache.delete("proxmox")
+    proxmoxApps.invalidateProxmoxAppsCache()
     await journalAdd([{
       zeit: new Date().toISOString(),
       wer: req.tsUser || req.session?.user || DEFAULT_USER,
@@ -1065,6 +1068,7 @@ app.post("/api/proxmox/guest", requireAuth, actionLimiter, async (req, res) => {
   try {
     const r = await proxmox.controlProxmoxGuest({ node, type, vmid, action })
     cache.delete("proxmox")
+    proxmoxApps.invalidateProxmoxAppsCache()
     await journalAdd([{
       zeit: new Date().toISOString(),
       wer: req.tsUser || req.session?.user || DEFAULT_USER,
@@ -1088,6 +1092,103 @@ app.post("/api/proxmox/guest", requireAuth, actionLimiter, async (req, res) => {
       grund: String(e.message || "").slice(-200),
     }])
     res.status(400).json({ error: String(e.message).slice(-200) })
+  }
+})
+
+app.get("/api/proxmox/apps", requireAuth, async (req, res) => {
+  try {
+    const force = req.query.force === "1" || req.query.force === "true"
+    res.json(await proxmoxApps.discoverProxmoxApps({ force }))
+  } catch (e) {
+    res.status(500).json({ error: String(e.message).slice(-200) })
+  }
+})
+
+app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res) => {
+  const { vmid, appId, stream } = req.body || {}
+  console.log(`[PROXMOX-UPDATE] request vmid=${vmid} appId=${appId} stream=${Boolean(stream)}`)
+  let checked
+  try {
+    checked = proxmoxApps.validateProxmoxAppActionInput({ vmid, appId })
+  } catch (e) {
+    const msg = String(e.message).slice(-200)
+    console.error(`[PROXMOX-UPDATE] invalid input: ${msg}`)
+    return res.status(400).json({ error: msg })
+  }
+
+  let send = null
+  let heartbeat = null
+  if (stream) {
+    res.setTimeout(360000)
+    res.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    })
+    send = (o) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(JSON.stringify(o) + "\n")
+      }
+    }
+    send({ typ: "start", vmid: checked.vmid, appId: checked.appId })
+    heartbeat = setInterval(() => send({ typ: "ping" }), 5000)
+  }
+
+  try {
+    const r = await proxmoxApps.runProxmoxAppUpdate(checked, (ev) => {
+      send?.(ev)
+    })
+    console.log(`[PROXMOX-UPDATE] done vmid=${checked.vmid} appId=${checked.appId} ok=${Boolean(r.ok)} reason=${r.reason || ""}`)
+    cache.delete("proxmox")
+    const appName = r.app?.name || checked.appId
+    const guestLabel = r.app?.guestName ? `${r.app.guestName} (${checked.vmid})` : `CT ${checked.vmid}`
+    const verNote = r.ok && r.previousVersion && r.app?.currentVersion && r.previousVersion !== r.app.currentVersion
+      ? `${r.previousVersion} → ${r.app.currentVersion}`
+      : undefined
+    await journalAdd([{
+      zeit: new Date().toISOString(),
+      wer: req.tsUser || req.session?.user || DEFAULT_USER,
+      was: `${appName} · ${guestLabel}`,
+      host: "Proxmox",
+      art: "App aktualisiert",
+      ref: checked.vmid,
+      ok: Boolean(r.ok),
+      grund: r.ok ? "" : String(r.reason || "").slice(-200),
+      hinweis: verNote,
+    }])
+
+    if (send) {
+      send({
+        typ: "fertig",
+        ok: Boolean(r.ok),
+        reason: r.reason || "",
+        app: r.app,
+        previousVersion: r.previousVersion || "",
+      })
+      return res.end()
+    }
+    if (!r.ok) return res.status(400).json({ error: r.reason || "Update fehlgeschlagen", app: r.app })
+    return res.json({ ok: true, app: r.app, previousVersion: r.previousVersion || "" })
+  } catch (e) {
+    const msg = String(e?.message || "Update fehlgeschlagen").slice(-200)
+    console.error(`[PROXMOX-UPDATE] error vmid=${checked.vmid} appId=${checked.appId}: ${msg}`)
+    await journalAdd([{
+      zeit: new Date().toISOString(),
+      wer: req.tsUser || req.session?.user || DEFAULT_USER,
+      was: `${checked.appId} (CT ${checked.vmid})`,
+      host: "Proxmox",
+      art: "App aktualisiert",
+      ref: checked.vmid,
+      ok: false,
+      grund: msg,
+    }])
+    if (send) {
+      send({ typ: "fertig", ok: false, reason: msg })
+      return res.end()
+    }
+    return res.status(400).json({ error: msg })
+  } finally {
+    if (heartbeat) clearInterval(heartbeat)
   }
 })
 
@@ -1339,8 +1440,15 @@ app.post("/api/wol", requireAuth, actionLimiter, async (req, res) => {
 })
 
 // ── Auslieferung ──────────────────────────────────────────────────────
-app.use(express.static(join(ROOT, "dist")))
-app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(join(ROOT, "dist", "index.html")))
+app.use(express.static(join(ROOT, "dist"), {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-store")
+  },
+}))
+app.get(/^(?!\/api).*/, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store")
+  res.sendFile(join(ROOT, "dist", "index.html"))
+})
 
 const ts = tailscaleIp()
 const hosts = ["127.0.0.1", ts].filter(Boolean)

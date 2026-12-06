@@ -192,9 +192,17 @@ async function main() {
     await page.getByRole("button", { name: "Modul", exact: true }).waitFor({ state: "visible", timeout: 5000 });
     await page.getByRole("button", { name: "Zurück" }).click();
 
-    // 2b. Proxmox-Modul prüfen (Kachel öffnen, Filter & Modul-Dialog)
+    // 2b. Proxmox-Modul prüfen (Kachel öffnen, Filter, erkannte Apps & Modul-Dialog)
     await page.getByText("Proxmox", { exact: true }).first().click();
     await page.getByText("Speicher (", { exact: false }).waitFor({ state: "visible", timeout: 15000 });
+    await page.getByRole("button", { name: "Apps prüfen" }).waitFor({ state: "visible", timeout: 5000 });
+    await page.getByText("Erkannte Apps").first().waitFor({ state: "visible", timeout: 25000 });
+    const appUpdateBtn = page.getByRole("button", { name: /^Update auf / }).first();
+    if (await appUpdateBtn.count()) {
+      await appUpdateBtn.click();
+      await page.getByRole("dialog").getByText("aktualisieren", { exact: false }).first().waitFor({ state: "visible", timeout: 5000 });
+      await page.getByRole("button", { name: "Abbrechen" }).click();
+    }
     for (const label of ["Laufend", "Gestoppt", "Alle"]) {
       await page.locator("button", { hasText: label }).first().click();
     }

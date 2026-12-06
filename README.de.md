@@ -40,7 +40,7 @@ Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: E
 | **VPS & DiskStation** | Live-RAM, Swap, CPU-Last inkl. echtem `ioWaitPct`, lokale Blockgeräte/Volumes (`df -PB1 -l`), Prozess- & Container-Verwaltung, Dateibrowser (`du`-Baum) |
 | **Universelle Endpunkte** | Agentenlose Tailscale-SSH-Module für **Linux, Raspberry Pi** (inkl. Temperatur, `vcgencmd get_throttled`, `systemd`-Status), **macOS** und **Windows** |
 | **Befunde (Findings)** | Harte, fehlalarmarme Schwellenwerte für Dauerläufer, `journald`-Größe, Cache-Ordner, alte Dev-Server, MCP-Doppelungen, Swap-Bilanz & volle Volumes |
-| **Proxmox VE *(optionales Modul)*** | Gebündelter SSH-Abruf (`pvesh get /cluster/resources`) auf Abruf — Node-Status, Storages, LXC/QEMU-Übersicht inkl. Start, Neustart & Herunterfahren mit Bestätigung |
+| **Proxmox VE *(optionales Modul)*** | Gebündelter SSH-Abruf (`pvesh get /cluster/resources`) auf Abruf — Node-Status, Storages, LXC/QEMU-Übersicht inkl. Start, Neustart & Herunterfahren mit Bestätigung sowie dynamische App-Erkennung in LXCs (**Docker Compose** & **Proxmox Helper Scripts**) mit Versionsvergleich (aktuell vs. verfügbar per OCI-Registry & GitHub-Releases) und Live-Update-Stream |
 | **KI-Konten-Hub *(optionales Modul)*** | Einheitliche Übersicht & Profil-Verwaltung für **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)** und **Codex CLI (`codex-p`)** inkl. 5h-/7d-Quotas, Device-Auth/OAuth, laufenden Sessions, direktem Herdr-Tab-Start, Ausblenden deaktivierter Konten sowie gecachten globalen Reset-Prognosen & Timelines (`codex-reset.com` / `claude-resets.com`) |
 | **Wake-on-LAN** | Magic Packets über die DiskStation ins Heim-LAN senden + anschließender TCP-Port-Check (`3389`, `445`, `135`) mit Live-Warteanzeige |
 | **Flexibles Dashboard** | Kachel-Reihenfolge, Breite (`Halb` / `Voll`) & Ausblenden per Drag & Drop oder Touch-Pfeilen (`↑` / `↓`), geräteübergreifend gespeichert |
@@ -61,7 +61,7 @@ Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: E
 | [`server/endpoints.mjs`](server/endpoints.mjs) | Universelle Endpunkt-Registry (`.data/endpoints.json`) & Tailscale-Peer-Erkennung |
 | [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentenlose SSH-Collectoren für Linux, Raspberry Pi, macOS und Windows |
 | [`server/findings.mjs`](server/findings.mjs) | Befund-Engine mit klaren Schwellenwerten und `journald`-Kürzung |
-| [`server/proxmox.mjs`](server/proxmox.mjs) | Optionales Proxmox-Modul (`pvesh` über SSH, `pct`/`qm`-Steuerung, `.data/proxmox.json`) |
+| [`server/proxmox.mjs`](server/proxmox.mjs), [`server/proxmox-apps.mjs`](server/proxmox-apps.mjs) | Optionales Proxmox-Modul (`pvesh` über SSH, `pct`/`qm`-Steuerung, `.data/proxmox.json`) sowie dynamische App- & Versionserkennung inkl. gestreamter Updates (`pct exec`) |
 | [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN über DiskStation (Python-UDP-Broadcast + TCP-Port-Probe) |
 | [`server/layout.mjs`](server/layout.mjs) | Persistente Kachel-Anordnung & Detail-Card-Zustände (`.data/layout.json`) |
 | [`server/snippets.mjs`](server/snippets.mjs) | Persistenter Snippet-Manager (`.data/snippets.json`) |
@@ -138,7 +138,7 @@ Für die Einrichtung auf einem neuen **Windows-, macOS- oder Linux-PC** liegt ei
 - **Strikte Netzbindung:** Der Express-Server bindet ausschließlich an `127.0.0.1` und die Tailscale-IPv4-Adresse — niemals an `0.0.0.0`.
 - **Schutz in der Ausführung:** Geschützte Systemdienste und Container werden serverseitig abgelehnt, nicht nur in der UI ausgegraut; das Dashboard schützt seine eigene Prozesskette.
 - **Keine Secret-Leaks:** Credentials, Tokens und Hashes liegen ausschließlich mit Modus `0600` auf dem Host (`.env`, `.data/`, `~/.config/ai-accounts/`) und verlassen nie das Backend Richtung Browser-Response oder Aktionsprotokoll.
-- **Sichere SSH-Parameter:** Hostnamen, Benutzer, VMIDs (`^\d{1,7}$`), Aktionen und Karten-/Snippet-IDs werden serverseitig per Regex/Allowlist geprüft.
+- **Sichere SSH-Parameter:** Hostnamen, Benutzer, VMIDs (`^\d{1,7}$`), Aktionen, App-IDs, Compose-Pfade und Karten-/Snippet-IDs werden serverseitig per Regex/Allowlist geprüft; App-Updates ermitteln Zielpfade ausschließlich über erneuten Live-Abruf statt aus Client-Eingaben.
 - **Auth, Passwort-Reset & Rate-Limiting:** Tailscale-Proxy-Header werden nur akzeptiert, wenn die Anfrage über Loopback (`127.0.0.1` / `::1`) eintrifft; Login und Aktionen sind rate-limitiert. Ein vergessenes Passwort lässt sich per SSH über `npm run reset-password` (bzw. `node server/reset-password.mjs`) atomar mit Modus `0600` neu setzen, ohne bestehende `sessionSecret`-Sitzungen zu verwerfen.
 
 ---

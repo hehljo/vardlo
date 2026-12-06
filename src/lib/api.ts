@@ -415,6 +415,58 @@ export type ProxmoxStatusResponse = ProxmoxTileData & {
   guests?: ProxmoxGuest[]
 }
 
+export type ProxmoxAppService = {
+  name: string
+  containerName: string
+  image: string
+  running: boolean
+  pinMode: "floating" | "version-tag" | "digest" | "local"
+  currentVersion: string
+  availableVersion: string
+  updateAvailable: boolean
+  checkError: string
+}
+
+export type ProxmoxApp = {
+  id: string
+  vmid: number
+  guestName: string
+  guestRunning: boolean
+  name: string
+  sourceType: "docker-compose" | "docker-container" | "helper-script" | "helper-self-update" | "helper-os"
+  slug?: string
+  composeFiles?: string[]
+  running: boolean
+  currentVersion: string
+  availableVersion: string
+  updateAvailable: boolean
+  updateSupported: boolean
+  updateNote: string
+  checkError: string
+  services?: ProxmoxAppService[]
+}
+
+export type ProxmoxAppsResponse = {
+  enabled: boolean
+  lockedOff?: boolean
+  reachable: boolean
+  error?: string
+  ts?: number
+  apps: ProxmoxApp[]
+}
+
+export type ProxmoxAppUpdateEvent =
+  | { typ: "start"; vmid: number; appId: string }
+  | { typ: "info" | "log"; line: string }
+  | { typ: "ping" }
+
+export type ProxmoxAppUpdateResult = {
+  ok: boolean
+  reason?: string
+  app?: ProxmoxApp
+  previousVersion?: string
+}
+
 export type Tile = {
   id?: string
   tileId?: TileId
@@ -557,24 +609,25 @@ export type ActAntwort = {
 
 export { SessionExpired }
 
-// Liest die NDJSON-Antwort Zeile für Zeile. Bewusst kein EventSource:
-// das kann nur GET, und die Zielliste gehört in einen Body.
-async function reqStream(
-  targets: Target[],
-  onFortschritt: (f: ActFortschritt) => void
-): Promise<ActAntwort> {
-  const res = await fetch("/api/act", {
+// Liest eine NDJSON-Antwort Zeile für Zeile. Bewusst kein EventSource:
+// das kann nur GET, und Parameter gehören sauber in den POST-Body.
+async function readNdjsonStream<TEvent extends { typ: string }, TFertig extends Record<string, unknown>>(
+  path: string,
+  payload: unknown,
+  onEvent: (ev: TEvent) => void
+): Promise<TFertig> {
+  const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ targets, stream: true }),
+    body: JSON.stringify(payload),
   })
-  if (!res.ok) throw await parseErrorResponse(res, "/api/act")
+  if (!res.ok) throw await parseErrorResponse(res, path)
   if (!res.body) throw new Error(translateApi("auth.noResponse"))
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let rest = ""
-  let fertig: ActAntwort | null = null
+  let fertig: TFertig | null = null
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -587,12 +640,12 @@ async function reqStream(
     rest = zeilen.pop() ?? ""
     for (const z of zeilen) {
       if (!z.trim()) continue
-      let o: ActFortschritt | ({ typ: "fertig" } & ActAntwort)
+      let o: TEvent | ({ typ: "fertig" } & TFertig)
       try { o = JSON.parse(z) } catch { continue }
       if (o.typ === "fertig") {
         const { typ: _typ, ...rein } = o
-        fertig = rein
-      } else onFortschritt(o)
+        fertig = rein as unknown as TFertig
+      } else onEvent(o as TEvent)
     }
   }
 
@@ -601,6 +654,13 @@ async function reqStream(
   // Vorgang, der mittendrin abgerissen ist.
   if (!fertig) throw new Error(translateApi("auth.streamAborted"))
   return fertig
+}
+
+async function reqStream(
+  targets: Target[],
+  onFortschritt: (f: ActFortschritt) => void
+): Promise<ActAntwort> {
+  return readNdjsonStream<ActFortschritt, ActAntwort>("/api/act", { targets, stream: true }, onFortschritt)
 }
 
 const CREDENTIAL_AUTH_PATHS = new Set(["/api/login", "/api/account"])
@@ -852,6 +912,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  proxmoxApps: (force = false) => req<ProxmoxAppsResponse>(`/api/proxmox/apps${force ? "?force=1" : ""}`),
+  proxmoxAppUpdateStream: (
+    vmid: number,
+    appId: string,
+    onEvent: (ev: ProxmoxAppUpdateEvent) => void
+  ) =>
+    readNdjsonStream<ProxmoxAppUpdateEvent, ProxmoxAppUpdateResult>(
+      "/api/proxmox/apps/update",
+      { vmid, appId, stream: true },
+      onEvent
+    ),
   snippets: () => req<{ snippets: Snippet[] }>("/api/snippets"),
   createSnippet: (body: { title: string; code: string }) =>
     req<{ ok: boolean; snippet: Snippet }>("/api/snippets", {
