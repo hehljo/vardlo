@@ -42,6 +42,11 @@ const INFRA_IMAGE_HINTS = [
   "logflare",
 ]
 
+const NON_HTTP_PORTS = new Set([
+  22, 25, 53, 111, 135, 139, 445, 587, 993, 995, 1433, 2019, 3306, 3389, 5432, 5433, 5672, 6379, 9092, 11211, 27017,
+])
+const NON_APP_PROCESS_RE = /^(?:sshd|master|systemd-resolve|rpcbind|docker-proxy|tailscaled|exim4|postfix|chronyd|ntpd)$/i
+
 const OCI_ACCEPT = [
   "application/vnd.oci.image.index.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -298,6 +303,13 @@ export function buildProxmoxAppsProbeScript(onlyVmid = null) {
     "export LC_ALL=C",
     'echo "###OS"',
     "grep -E '^(ID|PRETTY_NAME|VERSION_ID)=' /etc/os-release 2>/dev/null || true",
+    'echo "###NET"',
+    'echo "---IPS"',
+    "ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 \"\\t\" $4}' || true",
+    'echo "---SERVE"',
+    "command -v tailscale >/dev/null 2>&1 && tailscale serve status 2>/dev/null || true",
+    'echo "---LISTEN"',
+    "ss -tlpn 2>/dev/null | awk 'NR>1 {print $4 \"\\t\" $6}' || true",
     'echo "###HELPER"',
     "if [ -f /usr/bin/update ]; then",
     '  echo "HAS_UPDATE=1"',
@@ -337,7 +349,7 @@ export function buildProxmoxAppsProbeScript(onlyVmid = null) {
     '  echo "---CONTAINERS"',
     '  ids="$(docker ps -aq 2>/dev/null | tr "\\n" " ")"',
     '  if [ -n "$ids" ]; then',
-    "    docker inspect $ids --format '{\"id\":\"{{.Id}}\",\"name\":\"{{.Name}}\",\"state\":\"{{.State.Status}}\",\"running\":{{.State.Running}},\"configImage\":\"{{.Config.Image}}\",\"imageId\":\"{{.Image}}\",\"labels\":{{json .Config.Labels}}}' 2>/dev/null || true",
+    "    docker inspect $ids --format '{\"id\":\"{{.Id}}\",\"name\":\"{{.Name}}\",\"state\":\"{{.State.Status}}\",\"running\":{{.State.Running}},\"configImage\":\"{{.Config.Image}}\",\"imageId\":\"{{.Image}}\",\"ports\":{{json .NetworkSettings.Ports}},\"labels\":{{json .Config.Labels}}}' 2>/dev/null || true",
     '    echo "---IMAGES"',
     "    imgIds=\"$(docker inspect $ids --format '{{.Image}}' 2>/dev/null | sort -u | tr '\\n' ' ')\"",
     "    [ -n \"$imgIds\" ] && docker image inspect $imgIds --format '{\"id\":\"{{.Id}}\",\"repoDigests\":{{json .RepoDigests}},\"labels\":{{json .Config.Labels}}}' 2>/dev/null || true",
@@ -434,6 +446,7 @@ function parseInnerDocker(raw) {
         running: Boolean(c.running),
         configImage: String(c.configImage || ""),
         imageId: String(c.imageId || ""),
+        ports: c.ports && typeof c.ports === "object" ? c.ports : {},
         labels: c.labels && typeof c.labels === "object" ? c.labels : {},
       })
     } catch {
@@ -460,6 +473,60 @@ function parseInnerDocker(raw) {
   }
 
   return { composeProjects, containers, imagesById }
+}
+
+function parseInnerNet(raw) {
+  const out = { lanIps: [], tailscaleServe: [], listeners: [] }
+  if (!raw) return out
+
+  const ipsRaw = raw.match(/---IPS\n([\s\S]*?)(?=\n---SERVE|$)/)?.[1] || ""
+  const serveRaw = raw.match(/---SERVE\n([\s\S]*?)(?=\n---LISTEN|$)/)?.[1] || ""
+  const listenRaw = raw.match(/---LISTEN\n([\s\S]*)$/)?.[1] || ""
+
+  for (const line of ipsRaw.split("\n")) {
+    const [iface, cidr] = line.trim().split(/\s+/)
+    const ip = String(cidr || "").split("/")[0]
+    if (!iface || !ip) continue
+    if (/^(?:lo|docker\d*|br-|veth|virbr|tailscale\d*|tun\d*|tap\d*)/.test(iface)) continue
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && !out.lanIps.includes(ip)) {
+      out.lanIps.push(ip)
+    }
+  }
+
+  let currentServeBase = ""
+  for (const line of serveRaw.split("\n")) {
+    const trimmed = line.trim()
+    const baseMatch = trimmed.match(/^(https?:\/\/[A-Za-z0-9._-]+(?::\d+)?)/i)
+    if (baseMatch) {
+      currentServeBase = baseMatch[1]
+      continue
+    }
+    if (currentServeBase) {
+      const targetMatch = trimmed.match(/\|--\s+(\S+)\s+proxy\s+https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)/i)
+      if (targetMatch) {
+        const path = targetMatch[1] === "/" ? "" : targetMatch[1]
+        const targetPort = Number(targetMatch[2])
+        if (targetPort > 0) {
+          out.tailscaleServe.push({ url: `${currentServeBase}${path}`, targetPort })
+        }
+      }
+    }
+  }
+
+  for (const line of listenRaw.split("\n")) {
+    const [addrPart, procPart] = line.trim().split("\t")
+    if (!addrPart) continue
+    const lastColon = addrPart.lastIndexOf(":")
+    if (lastColon < 0) continue
+    const hostRaw = addrPart.slice(0, lastColon).replace(/^\[|\]$/g, "").split("%")[0]
+    const port = Number(addrPart.slice(lastColon + 1))
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) continue
+    const proc = procPart?.match(/\("([^"]+)"/)?.[1] || ""
+    const isLoopback = hostRaw === "127.0.0.1" || hostRaw === "::1"
+    out.listeners.push({ host: hostRaw, port, proc, isLoopback })
+  }
+
+  return out
 }
 
 function parseInnerOs(raw) {
@@ -535,6 +602,7 @@ export function parseProxmoxAppsProbe(stdout) {
       helperTitleFromConf: "",
     }
     g.os = parseInnerOs(splitSection(chunk, "OS"))
+    g.net = parseInnerNet(splitSection(chunk, "NET"))
     g.helper = parseInnerHelper(splitSection(chunk, "HELPER"))
     if (g.helper?.upgradableCount != null) g.os.upgradableCount = g.helper.upgradableCount
     g.docker = parseInnerDocker(splitSection(chunk, "DOCKER"))
@@ -864,6 +932,102 @@ function pickPrimaryComposeContainer(containers, projectName) {
   )
 }
 
+function formatHttpUrl(scheme, host, port) {
+  const cleanHost = String(host || "").trim()
+  if (!cleanHost) return ""
+  const p = Number(port)
+  const portSuffix = (scheme === "https" && p === 443) || (scheme === "http" && p === 80) ? "" : `:${p}`
+  const candidate = `${scheme}://${cleanHost}${portSuffix}`
+  try {
+    const u = new URL(candidate)
+    if (u.protocol !== "http:" && u.protocol !== "https:") return ""
+    return u.toString().replace(/\/$/, "")
+  } catch {
+    return ""
+  }
+}
+
+function isWildcardBind(hostIp) {
+  return !hostIp || hostIp === "0.0.0.0" || hostIp === "::" || hostIp === "*"
+}
+
+function isLoopbackBind(hostIp) {
+  return hostIp === "127.0.0.1" || hostIp === "::1" || hostIp === "localhost"
+}
+
+function collectAppUrls(entries, net) {
+  if (!net) return []
+  const tsUrls = []
+  const httpsUrls = []
+  const httpUrls = []
+  const primaryLanIp = net.lanIps?.[0] || ""
+  const serveByPort = new Map()
+  for (const s of net.tailscaleServe || []) {
+    if (!serveByPort.has(s.targetPort)) serveByPort.set(s.targetPort, [])
+    serveByPort.get(s.targetPort).push(s.url)
+  }
+
+  for (const e of entries) {
+    if (!e.hostPort || NON_HTTP_PORTS.has(e.hostPort)) continue
+    if (e.isLoopback) {
+      for (const tsUrl of serveByPort.get(e.hostPort) || []) {
+        if (!tsUrls.includes(tsUrl)) tsUrls.push(tsUrl)
+      }
+      continue
+    }
+    const targetHost = isWildcardBind(e.hostIp) ? primaryLanIp : e.hostIp
+    if (!targetHost || targetHost.includes(":")) continue
+    const url = formatHttpUrl(e.isTls ? "https" : "http", targetHost, e.hostPort)
+    if (!url) continue
+    if (e.isTls) {
+      if (!httpsUrls.includes(url)) httpsUrls.push(url)
+    } else if (!httpUrls.includes(url)) {
+      httpUrls.push(url)
+    }
+  }
+
+  return [...tsUrls, ...httpsUrls, ...httpUrls].slice(0, 3)
+}
+
+function extractDockerAppUrls(containers, net) {
+  const entries = []
+  for (const c of containers) {
+    for (const [containerSpec, bindings] of Object.entries(c.ports || {})) {
+      if (!Array.isArray(bindings) || bindings.length === 0) continue
+      const cPort = Number(String(containerSpec).split("/")[0])
+      if (NON_HTTP_PORTS.has(cPort)) continue
+
+      for (const b of bindings) {
+        const hostIp = String(b?.HostIp || "").trim()
+        const hostPort = Number(b?.HostPort || 0)
+        if (hostIp === "::" && bindings.some((other) => other?.HostIp === "0.0.0.0" && Number(other?.HostPort) === hostPort)) {
+          continue
+        }
+        entries.push({
+          hostIp,
+          hostPort,
+          isLoopback: isLoopbackBind(hostIp),
+          isTls: hostPort === 443 || hostPort === 8443 || hostPort === 9443 || cPort === 443,
+        })
+      }
+    }
+  }
+  return collectAppUrls(entries, net)
+}
+
+function extractHelperAppUrls(net) {
+  if (!net) return []
+  const entries = (net.listeners || [])
+    .filter((l) => !(l.proc && NON_APP_PROCESS_RE.test(l.proc)))
+    .map((l) => ({
+      hostIp: l.host,
+      hostPort: l.port,
+      isLoopback: l.isLoopback,
+      isTls: l.port === 443 || l.port === 8443 || l.port === 9443,
+    }))
+  return collectAppUrls(entries, net)
+}
+
 function formatVersionDisplay(ver) {
   const s = String(ver || "").trim()
   if (!s) return ""
@@ -967,6 +1131,7 @@ export async function buildProxmoxAppsModel(parsedGuests, { cfg = null, force = 
             sourceType: "docker-compose",
             running: anyRunning,
             composeFiles,
+            urls: extractDockerAppUrls(containers, guest.net),
             currentVersion: formatVersionDisplay(primarySvc?.currentVersion || ""),
             availableVersion: formatVersionDisplay(
               updatedSvc
@@ -1006,6 +1171,7 @@ export async function buildProxmoxAppsModel(parsedGuests, { cfg = null, force = 
             name: prettifyName(c.labels["org.opencontainers.image.title"] || c.name),
             sourceType: "docker-container",
             running: c.running,
+            urls: extractDockerAppUrls([c], guest.net),
             currentVersion: formatVersionDisplay(oci.currentVersion || localVersion || oci.tag || ""),
             availableVersion: formatVersionDisplay(oci.availableVersion || ""),
             updateAvailable: oci.updateAvailable,
@@ -1113,6 +1279,7 @@ export async function buildProxmoxAppsModel(parsedGuests, { cfg = null, force = 
             versionFilePath,
             osId: guest.os?.id || "",
             running: guest.running,
+            urls: guest.running ? extractHelperAppUrls(guest.net) : [],
             currentVersion: formatVersionDisplay(installedVer),
             availableVersion: formatVersionDisplay(availableVer),
             updateAvailable,

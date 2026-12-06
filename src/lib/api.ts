@@ -436,6 +436,7 @@ export type ProxmoxApp = {
   sourceType: "docker-compose" | "docker-container" | "helper-script" | "helper-self-update" | "helper-os"
   slug?: string
   composeFiles?: string[]
+  urls?: string[]
   running: boolean
   currentVersion: string
   availableVersion: string

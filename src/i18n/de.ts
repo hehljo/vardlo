@@ -328,6 +328,7 @@ export const DE = {
   "proxmox.appUpdateNotice": "{name} aktualisiert",
   "proxmox.appClose": "Schließen",
   "proxmox.appLogOutput": "Ausgabe",
+  "proxmox.appOpenUrl": "{name} öffnen: {url}",
 
   // AI Accounts
   "ai.title": "KI-Konten",

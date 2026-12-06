@@ -330,6 +330,7 @@ export const EN: Record<TranslationKey, string> = {
   "proxmox.appUpdateNotice": "{name} updated",
   "proxmox.appClose": "Close",
   "proxmox.appLogOutput": "Output",
+  "proxmox.appOpenUrl": "Open {name}: {url}",
 
   // AI Accounts
   "ai.title": "AI Accounts",

@@ -197,6 +197,7 @@ async function main() {
     await page.getByText("Speicher (", { exact: false }).waitFor({ state: "visible", timeout: 15000 });
     await page.getByRole("button", { name: "Apps prüfen" }).waitFor({ state: "visible", timeout: 5000 });
     await page.getByText("Erkannte Apps").first().waitFor({ state: "visible", timeout: 25000 });
+    await page.locator('a[target="_blank"][href^="http"]').first().waitFor({ state: "visible", timeout: 10000 });
     const appUpdateBtn = page.getByRole("button", { name: /^Update auf / }).first();
     if (await appUpdateBtn.count()) {
       await appUpdateBtn.click();

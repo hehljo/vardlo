@@ -436,15 +436,25 @@ def test_proxmox_apps_module() -> None:
         "102        running                 immich",
         "103        stopped                 hermesagent",
         "104        running                 adguard",
+        "106        running                 vylea",
         "###CONFS",
         "CONF\t102\tamd64\timmich\t\tdebian\t\t",
         "CONF\t103\tamd64\thermesagent\tagent;community-script\tdebian\thermesagent\tHermes Agent",
         "CONF\t104\tamd64\tadguard\tadblock;community-script\tdebian\tadguard\tAdguard",
+        "CONF\t106\tamd64\tvylea\t\tdebian\t\t",
         "###GUEST_START 102",
         "###OS",
         "ID=debian",
         "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"",
         "VERSION_ID=\"13\"",
+        "###NET",
+        "---IPS",
+        "eth0\t192.0.2.163/24",
+        "docker0\t172.17.0.1/16",
+        "---SERVE",
+        "---LISTEN",
+        "0.0.0.0:2283\tusers:((\"docker-proxy\",pid=1,fd=1))",
+        "*:22\tusers:((\"sshd\",pid=2,fd=1))",
         "###HELPER",
         "###DOCKER",
         "HAS_DOCKER=1",
@@ -458,6 +468,7 @@ def test_proxmox_apps_module() -> None:
             "running": True,
             "configImage": "ghcr.io/immich-app/immich-server:v3",
             "imageId": "sha256:1111",
+            "ports": {"2283/tcp": [{"HostIp": "0.0.0.0", "HostPort": "2283"}]},
             "labels": {
                 "com.docker.compose.project": "immich",
                 "com.docker.compose.project.config_files": "/opt/immich/docker-compose.yml",
@@ -467,12 +478,27 @@ def test_proxmox_apps_module() -> None:
             },
         }),
         json.dumps({
+            "id": "c1db",
+            "name": "/immich_postgres",
+            "state": "running",
+            "running": True,
+            "configImage": "ghcr.io/immich-app/postgres:14@sha256:aaaa",
+            "imageId": "sha256:aaaa",
+            "ports": {"5432/tcp": [{"HostIp": "0.0.0.0", "HostPort": "5432"}]},
+            "labels": {
+                "com.docker.compose.project": "immich",
+                "com.docker.compose.project.config_files": "/opt/immich/docker-compose.yml",
+                "com.docker.compose.service": "database",
+            },
+        }),
+        json.dumps({
             "id": "c2",
             "name": "/holz-planer",
             "state": "exited",
             "running": False,
             "configImage": "holz-holz-planer",
             "imageId": "sha256:2222",
+            "ports": {},
             "labels": {
                 "com.docker.compose.project": "holz",
                 "com.docker.compose.project.config_files": "/opt/holz/docker-compose.yml",
@@ -486,6 +512,11 @@ def test_proxmox_apps_module() -> None:
             "labels": {"org.opencontainers.image.version": "v3.3.3"},
         }),
         json.dumps({
+            "id": "sha256:aaaa",
+            "repoDigests": ["ghcr.io/immich-app/postgres@sha256:aaaa"],
+            "labels": {},
+        }),
+        json.dumps({
             "id": "sha256:2222",
             "repoDigests": ["holz-holz-planer@sha256:2222"],
             "labels": {},
@@ -495,6 +526,14 @@ def test_proxmox_apps_module() -> None:
         "###OS",
         "ID=debian",
         "VERSION_ID=\"13\"",
+        "###NET",
+        "---IPS",
+        "eth0\t192.0.2.10/24",
+        "---SERVE",
+        "---LISTEN",
+        "*:53\tusers:((\"AdGuardHome\",pid=10,fd=1))",
+        "*:80\tusers:((\"AdGuardHome\",pid=10,fd=2))",
+        "*:22\tusers:((\"sshd\",pid=11,fd=1))",
         "###HELPER",
         "HAS_UPDATE=1",
         "export SCRIPT_SLUG=\"adguard\"",
@@ -503,6 +542,52 @@ def test_proxmox_apps_module() -> None:
         "VERFILE\t/root/.adguardhome\t0.107.79",
         "###DOCKER",
         "###GUEST_END 104",
+        "###GUEST_START 106",
+        "###OS",
+        "ID=debian",
+        "VERSION_ID=\"13\"",
+        "###NET",
+        "---IPS",
+        "eth0\t192.0.2.2/24",
+        "tailscale0\t100.64.0.92/32",
+        "---SERVE",
+        "https://app.example.ts.net (tailnet only)",
+        "|-- / proxy http://127.0.0.1:8080",
+        "---LISTEN",
+        "192.0.2.2:443\tusers:((\"docker-proxy\",pid=20,fd=1))",
+        "127.0.0.1:8080\tusers:((\"docker-proxy\",pid=21,fd=1))",
+        "127.0.0.1:5432\tusers:((\"docker-proxy\",pid=22,fd=1))",
+        "###HELPER",
+        "###DOCKER",
+        "HAS_DOCKER=1",
+        "---COMPOSE",
+        json.dumps([{"Name": "supabase", "Status": "running(1)", "ConfigFiles": "/opt/vylea/supabase/docker-compose.yml"}]),
+        "---CONTAINERS",
+        json.dumps({
+            "id": "c3",
+            "name": "/vylea-caddy",
+            "state": "running",
+            "running": True,
+            "configImage": "caddy:2.10.2-alpine",
+            "imageId": "sha256:3333",
+            "ports": {
+                "443/tcp": [{"HostIp": "192.0.2.2", "HostPort": "443"}],
+                "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8080"}],
+            },
+            "labels": {
+                "com.docker.compose.project": "supabase",
+                "com.docker.compose.project.config_files": "/opt/vylea/supabase/docker-compose.yml",
+                "com.docker.compose.service": "caddy",
+                "org.opencontainers.image.version": "v2.10.2",
+            },
+        }),
+        "---IMAGES",
+        json.dumps({
+            "id": "sha256:3333",
+            "repoDigests": ["caddy@sha256:3333"],
+            "labels": {"org.opencontainers.image.version": "v2.10.2"},
+        }),
+        "###GUEST_END 106",
         "###END",
     ])
 
@@ -528,7 +613,7 @@ import {{
 }} from './server/proxmox-apps.mjs';
 
 const parsed = parseProxmoxAppsProbe({json.dumps(sample_probe)});
-if (parsed.length !== 3) throw new Error('Erwartet 3 LXC-Gäste, erhalten: ' + parsed.length);
+if (parsed.length !== 4) throw new Error('Erwartet 4 LXC-Gäste, erhalten: ' + parsed.length);
 
 // Gesund: Image-Ref-Parsing & Pinning
 const imRef = parseImageRef('ghcr.io/immich-app/immich-server:v3', ['ghcr.io/immich-app/immich-server@sha256:1111']);
@@ -604,15 +689,25 @@ try {{
   const holz = apps.find((a) => a.id === 'compose:holz');
   const adguard = apps.find((a) => a.id === 'helper:adguard');
   const hermes = apps.find((a) => a.id === 'helper:hermesagent');
+  const supa = apps.find((a) => a.id === 'compose:supabase');
 
   if (!immich || immich.currentVersion !== 'v3.3.3' || immich.availableVersion !== 'v3.4.2' || !immich.updateAvailable || !immich.updateSupported) {{
     throw new Error('Immich-Erkennung fehlgeschlagen: ' + JSON.stringify(immich));
+  }}
+  if (JSON.stringify(immich.urls) !== JSON.stringify(['http://192.0.2.163:2283'])) {{
+    throw new Error('Immich-URLs falsch (DB-Port darf nicht erscheinen): ' + JSON.stringify(immich.urls));
   }}
   if (!holz || holz.updateSupported || holz.updateAvailable) {{
     throw new Error('Holz lokal-only fehlgeschlagen: ' + JSON.stringify(holz));
   }}
   if (!adguard || adguard.currentVersion !== 'v0.107.79' || adguard.availableVersion !== 'v1.0.1' || !adguard.updateAvailable || adguard.sourceType !== 'helper-self-update') {{
     throw new Error('AdGuard-Erkennung fehlgeschlagen: ' + JSON.stringify(adguard));
+  }}
+  if (JSON.stringify(adguard.urls) !== JSON.stringify(['http://192.0.2.10'])) {{
+    throw new Error('AdGuard-URLs falsch (Port 53/22 darf nicht erscheinen): ' + JSON.stringify(adguard.urls));
+  }}
+  if (!supa || JSON.stringify(supa.urls) !== JSON.stringify(['https://app.example.ts.net', 'https://192.0.2.2'])) {{
+    throw new Error('Tailscale-Serve/HTTPS-URLs für Supabase falsch: ' + JSON.stringify(supa?.urls));
   }}
   if (!hermes || hermes.updateSupported) {{
     throw new Error('Gestoppter Container darf kein Update erlauben: ' + JSON.stringify(hermes));

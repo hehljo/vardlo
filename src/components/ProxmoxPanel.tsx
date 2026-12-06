@@ -29,6 +29,7 @@ import {
   ChevronRight,
   Cpu,
   Download,
+  ExternalLink,
   HardDrive,
   Loader2,
   Package,
@@ -192,6 +193,26 @@ function ProxmoxAppRow({
             {app.updateNote && <span>{app.updateNote}</span>}
             {!app.updateNote && app.checkError && <span className="text-warning">{app.checkError}</span>}
           </div>
+
+          {(app.urls?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {app.urls!
+                .filter((u) => /^https?:\/\//i.test(u))
+                .map((url) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t("proxmox.appOpenUrl", { name: app.name, url })}
+                    className="inline-flex max-w-full items-center gap-1 rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-primary transition-colors hover:bg-accent"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{url}</span>
+                  </a>
+                ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
