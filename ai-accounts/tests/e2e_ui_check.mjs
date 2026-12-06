@@ -192,24 +192,47 @@ async function main() {
     await page.getByRole("button", { name: "Modul", exact: true }).waitFor({ state: "visible", timeout: 5000 });
     await page.getByRole("button", { name: "Zurück" }).click();
 
-    // 2b. Proxmox-Modul prüfen (Kachel öffnen, Filter, erkannte Apps & Modul-Dialog)
+    // 2b. Proxmox-Modul prüfen (falls aktuell wach/erreichbar)
     await page.getByText("Proxmox", { exact: true }).first().click();
-    await page.getByText("Speicher (", { exact: false }).waitFor({ state: "visible", timeout: 15000 });
-    await page.getByRole("button", { name: "Apps prüfen" }).waitFor({ state: "visible", timeout: 5000 });
-    await page.getByText("Erkannte Apps").first().waitFor({ state: "visible", timeout: 25000 });
-    await page.locator('a[target="_blank"][href^="http"]').first().waitFor({ state: "visible", timeout: 10000 });
-    const appUpdateBtn = page.getByRole("button", { name: /^Update auf / }).first();
-    if (await appUpdateBtn.count()) {
-      await appUpdateBtn.click();
-      await page.getByRole("dialog").getByText("aktualisieren", { exact: false }).first().waitFor({ state: "visible", timeout: 5000 });
-      await page.getByRole("button", { name: "Abbrechen" }).click();
-    }
-    for (const label of ["Laufend", "Gestoppt", "Alle"]) {
-      await page.locator("button", { hasText: label }).first().click();
+    await page.waitForTimeout(800);
+    const pveUp = await page.getByText("Speicher (", { exact: false }).isVisible().catch(() => false);
+    if (pveUp) {
+      await page.getByRole("button", { name: "Apps prüfen" }).waitFor({ state: "visible", timeout: 5000 });
+      await page.getByText("Erkannte Apps").first().waitFor({ state: "visible", timeout: 25000 });
+      await page.locator('a[target="_blank"][href^="http"]').first().waitFor({ state: "visible", timeout: 10000 });
+      const appUpdateBtn = page.getByRole("button", { name: /^Update auf / }).first();
+      if (await appUpdateBtn.count()) {
+        await appUpdateBtn.click();
+        await page.getByRole("dialog").getByText("aktualisieren", { exact: false }).first().waitFor({ state: "visible", timeout: 5000 });
+        await page.getByRole("button", { name: "Abbrechen" }).click();
+      }
+      for (const label of ["Laufend", "Gestoppt", "Alle"]) {
+        await page.locator("button", { hasText: label }).first().click();
+      }
+    } else {
+      await page.getByText("Proxmox", { exact: true }).first().waitFor({ state: "visible", timeout: 5000 });
     }
     await page.getByRole("button", { name: "Modul", exact: true }).click();
     await page.getByText("Proxmox-Modul konfigurieren").waitFor({ state: "visible", timeout: 5000 });
     await page.getByRole("button", { name: "Abbrechen" }).click();
+    await page.getByRole("button", { name: "Zurück" }).click();
+
+    // 2c. DiskStation-Apps prüfen (Kachel öffnen, Apps-Sektion, URLs, Filter & Abbrechen im Update-Dialog)
+    await page.getByText("DiskStation", { exact: true }).first().click();
+    await page.getByText("Speicher freigeben").waitFor({ state: "visible", timeout: 15000 });
+    await page.locator('button[aria-expanded]', { hasText: "Apps" }).first().waitFor({ state: "visible", timeout: 25000 });
+    await page.getByRole("button", { name: "Apps prüfen" }).waitFor({ state: "visible", timeout: 5000 });
+    await page.locator('a[target="_blank"][href^="http"]').first().waitFor({ state: "visible", timeout: 10000 });
+    const dsUpdateBtn = page.getByRole("button", { name: /^Update( auf )?/ }).first();
+    if (await dsUpdateBtn.count()) {
+      await dsUpdateBtn.click();
+      await page.getByRole("dialog").getByText("aktualisieren", { exact: false }).first().waitFor({ state: "visible", timeout: 5000 });
+      await page.getByRole("button", { name: "Abbrechen" }).click();
+    }
+    for (const label of ["Laufend", "Gestoppt", "Alle"]) {
+      const filterBtn = page.locator("button", { hasText: label }).first();
+      if (await filterBtn.count()) await filterBtn.click();
+    }
     await page.getByRole("button", { name: "Zurück" }).click();
 
     // 3. KI-Konten-Kachel öffnen

@@ -3,19 +3,49 @@
 // prüft installierte vs. verfügbare Versionen dynamisch über OCI-Registries bzw.
 // GitHub/Community-Scripts-Metadaten und führt Updates kontrolliert über `pct exec` aus.
 
-import { execFile, spawn } from "node:child_process"
-import { createHash } from "node:crypto"
+import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { getProxmoxConfig, proxmoxSshArgs } from "./proxmox.mjs"
+import {
+  APP_ID_RE,
+  SAFE_PATH_RE,
+  VERSION_STRING_RE,
+  buildDockerAppWorkQueue,
+  buildDockerComposeShellCommand,
+  buildDockerProbeLines,
+  buildNetProbeLines,
+  checkOciImageStatus,
+  clearOciCache,
+  compareVersions,
+  extractHelperAppUrls,
+  fetchJsonWithTimeout,
+  formatVersionDisplay,
+  isDisallowedHost,
+  isVersionPinnedTag,
+  parseImageRef,
+  parseInnerDocker,
+  parseInnerNet,
+  prettifyName,
+  shellQuote,
+  splitSection,
+  streamShellCommand,
+  validateComposeFiles,
+} from "./docker-apps.mjs"
+
+export {
+  checkOciImageStatus,
+  compareVersions,
+  isVersionPinnedTag,
+  parseImageRef,
+  shellQuote,
+  validateComposeFiles,
+}
 
 const run = promisify(execFile)
 
 const VMID_RE = /^\d{1,7}$/
-const APP_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/
-const SAFE_PATH_RE = /^\/[A-Za-z0-9._/-]+$/
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i
 const SAFE_GH_REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
-const VERSION_STRING_RE = /^[vV]?\d+\.\d+(?:[._+-][A-Za-z0-9._-]+)*$/
 
 const OS_SLUGS = new Set([
   "debian",
@@ -28,73 +58,15 @@ const OS_SLUGS = new Set([
   "devuan",
 ])
 
-const INFRA_IMAGE_HINTS = [
-  "postgres",
-  "redis",
-  "valkey",
-  "mariadb",
-  "mysql",
-  "mongo",
-  "memcached",
-  "envoy",
-  "vector",
-  "pgbouncer",
-  "logflare",
-]
-
-const NON_HTTP_PORTS = new Set([
-  22, 25, 53, 111, 135, 139, 445, 587, 993, 995, 1433, 2019, 3306, 3389, 5432, 5433, 5672, 6379, 9092, 11211, 27017,
-])
-const NON_APP_PROCESS_RE = /^(?:sshd|master|systemd-resolve|rpcbind|docker-proxy|tailscaled|exim4|postfix|chronyd|ntpd)$/i
-
-const OCI_ACCEPT = [
-  "application/vnd.oci.image.index.v1+json",
-  "application/vnd.docker.distribution.manifest.list.v2+json",
-  "application/vnd.oci.image.manifest.v1+json",
-  "application/vnd.docker.distribution.manifest.v2+json",
-].join(", ")
-
 const CACHE_TTL_APPS_MS = 5 * 60 * 1000
-const CACHE_TTL_OCI_MS = 15 * 60 * 1000
 const CACHE_TTL_HELPER_META_MS = 30 * 60 * 1000
 const CACHE_TTL_GH_MS = 15 * 60 * 1000
 const HTTP_TIMEOUT_MS = 4500
 
-const ociCache = new Map()
 const helperMetaCache = new Map()
 const ghReleaseCache = new Map()
 const appsCache = new Map()
 const activeUpdates = new Set()
-
-const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g")
-function stripAnsi(text) {
-  return String(text || "").replace(ANSI_RE, "")
-}
-
-export function shellQuote(value) {
-  return `'${String(value).replace(/'/g, "'\\''")}'`
-}
-
-function isDisallowedHost(hostname) {
-  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "")
-  if (!h || h === "localhost" || h.endsWith(".local")) return true
-  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true
-  if (/^127\./.test(h) || /^169\.254\./.test(h) || /^0\./.test(h)) return true
-  return false
-}
-
-function validateSafeHttpsUrl(rawUrl) {
-  let u
-  try {
-    u = new URL(String(rawUrl || "").trim())
-  } catch {
-    throw new Error("Ungültige URL")
-  }
-  if (u.protocol !== "https:" || isDisallowedHost(u.hostname)) {
-    throw new Error("Nicht erlaubte Ziel-URL")
-  }
-  return u
-}
 
 export function normalizeCommunityBaseUrl(rawUrl) {
   const fallback = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"
@@ -110,22 +82,13 @@ export function normalizeCommunityBaseUrl(rawUrl) {
   if (!u.startsWith("https://raw.githubusercontent.com/community-scripts/")) {
     return fallback
   }
+  try {
+    const parsed = new URL(u)
+    if (parsed.protocol !== "https:" || isDisallowedHost(parsed.hostname)) return fallback
+  } catch {
+    return fallback
+  }
   return u
-}
-
-export function validateComposeFiles(files) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("Keine Compose-Konfigurationsdatei gefunden")
-  }
-  const clean = []
-  for (const raw of files) {
-    const p = String(raw || "").trim()
-    if (!SAFE_PATH_RE.test(p) || p.includes("..") || !/\.(ya?ml)$/i.test(p)) {
-      throw new Error("Ungültiger Compose-Dateipfad")
-    }
-    clean.push(p)
-  }
-  return clean
 }
 
 export function validateProxmoxAppActionInput({ vmid, appId }) {
@@ -138,92 +101,6 @@ export function validateProxmoxAppActionInput({ vmid, appId }) {
     throw new Error("Ungültige App-ID")
   }
   return { vmid: Number(idStr), appId: aId }
-}
-
-export function parseImageRef(imageRef, repoDigests = []) {
-  const raw = String(imageRef || "").trim()
-  if (!raw) {
-    return { raw: "", registry: "", repo: "", tag: "", pinnedByDigest: false, localOnly: true }
-  }
-  const atIdx = raw.indexOf("@")
-  const pinnedByDigest = atIdx >= 0
-  const withoutDigest = pinnedByDigest ? raw.slice(0, atIdx) : raw
-
-  const firstSlash = withoutDigest.indexOf("/")
-  let registry = "registry-1.docker.io"
-  let rest = withoutDigest
-  if (firstSlash > 0) {
-    const head = withoutDigest.slice(0, firstSlash)
-    if (head.includes(".") || head.includes(":") || head === "localhost") {
-      registry = head === "docker.io" || head === "index.docker.io" ? "registry-1.docker.io" : head
-      rest = withoutDigest.slice(firstSlash + 1)
-    }
-  }
-
-  const lastColon = rest.lastIndexOf(":")
-  const lastSlash = rest.lastIndexOf("/")
-  const repoRaw = lastColon > lastSlash ? rest.slice(0, lastColon) : rest
-  const tag = lastColon > lastSlash ? rest.slice(lastColon + 1) : "latest"
-
-  const hasRepoDigests = Array.isArray(repoDigests) && repoDigests.length > 0
-  if (firstSlash < 0 && !hasRepoDigests) {
-    return { raw, registry: "", repo: repoRaw, tag, pinnedByDigest, localOnly: true }
-  }
-
-  const repo = registry === "registry-1.docker.io" && !repoRaw.includes("/")
-    ? `library/${repoRaw}`
-    : repoRaw
-
-  return { raw, registry, repo, tag, pinnedByDigest, localOnly: false }
-}
-
-export function isVersionPinnedTag(tag) {
-  const t = String(tag || "").trim()
-  if (!t) return false
-  return /^v?\d+\.\d+\.\d+(?:[-.+_][A-Za-z0-9._-]+)?$/i.test(t)
-}
-
-function parseVersionTokens(raw) {
-  const s = String(raw || "").trim().replace(/^v/i, "")
-  if (!s) return null
-  const match = s.match(/^(\d+(?:\.\d+)*)(?:[-.+_]?([A-Za-z0-9._-]+))?$/)
-  if (!match) return null
-  const nums = match[1].split(".").map((n) => Number(n))
-  const preRaw = match[2] || ""
-  const isPre = /(?:alpha|beta|pre|rc|dev|b\.\d+|a\.\d+)/i.test(preRaw)
-  const preParts = preRaw ? preRaw.split(/[._-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : p.toLowerCase())) : []
-  return { nums, isPre, preParts }
-}
-
-export function compareVersions(a, b) {
-  const pa = parseVersionTokens(a)
-  const pb = parseVersionTokens(b)
-  if (!pa || !pb) {
-    const sa = String(a || "").trim().replace(/^v/i, "")
-    const sb = String(b || "").trim().replace(/^v/i, "")
-    if (sa === sb) return 0
-    return sa < sb ? -1 : 1
-  }
-  const len = Math.max(pa.nums.length, pb.nums.length)
-  for (let i = 0; i < len; i += 1) {
-    const na = pa.nums[i] ?? 0
-    const nb = pb.nums[i] ?? 0
-    if (na !== nb) return na < nb ? -1 : 1
-  }
-  if (pa.isPre !== pb.isPre) {
-    return pa.isPre ? -1 : 1
-  }
-  const plen = Math.max(pa.preParts.length, pb.preParts.length)
-  for (let i = 0; i < plen; i += 1) {
-    const xa = pa.preParts[i]
-    const xb = pb.preParts[i]
-    if (xa === undefined) return -1
-    if (xb === undefined) return 1
-    if (xa === xb) continue
-    if (typeof xa === "number" && typeof xb === "number") return xa < xb ? -1 : 1
-    return String(xa) < String(xb) ? -1 : 1
-  }
-  return 0
 }
 
 export function parseHelperScriptMeta(scriptText, slug, fallbackName = "") {
@@ -244,31 +121,6 @@ export function parseHelperScriptMeta(scriptText, slug, fallbackName = "") {
     uiOnly,
     selfUpdateBin,
   }
-}
-
-function prettifyName(raw) {
-  const s = String(raw || "").trim()
-  if (!s) return "App"
-  if (/^[a-z0-9_-]+$/.test(s)) {
-    return s
-      .split(/[-_]+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
-  }
-  return s
-}
-
-function extractDigestList(repoDigests, imageId) {
-  const out = new Set()
-  if (typeof imageId === "string" && imageId.startsWith("sha256:")) {
-    out.add(imageId.toLowerCase())
-  }
-  for (const item of Array.isArray(repoDigests) ? repoDigests : []) {
-    const idx = String(item || "").indexOf("@sha256:")
-    if (idx >= 0) out.add(String(item).slice(idx + 1).toLowerCase())
-  }
-  return [...out]
 }
 
 export function buildProxmoxAppsProbeScript(onlyVmid = null) {
@@ -295,21 +147,15 @@ export function buildProxmoxAppsProbeScript(onlyVmid = null) {
     'trap \'rm -rf "$PROBE_TMP"\' EXIT',
     'for vid in $(pct list 2>/dev/null | awk \'NR>1 && $2=="running" {print $1}\'); do',
     filterVmid ? `  [ "$vid" = "${filterVmid}" ] || continue` : "",
-    '  (',
+    "  (",
     '    out="$PROBE_TMP/$vid.txt"',
-    '    {',
+    "    {",
     '      echo "###GUEST_START $vid"',
     "      timeout 12 pct exec \"$vid\" -- sh -s <<'__VARDLO_PROBE__'",
     "export LC_ALL=C",
     'echo "###OS"',
     "grep -E '^(ID|PRETTY_NAME|VERSION_ID)=' /etc/os-release 2>/dev/null || true",
-    'echo "###NET"',
-    'echo "---IPS"',
-    "ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 \"\\t\" $4}' || true",
-    'echo "---SERVE"',
-    "command -v tailscale >/dev/null 2>&1 && tailscale serve status 2>/dev/null || true",
-    'echo "---LISTEN"',
-    "ss -tlpn 2>/dev/null | awk 'NR>1 {print $4 \"\\t\" $6}' || true",
+    ...buildNetProbeLines(),
     'echo "###HELPER"',
     "if [ -f /usr/bin/update ]; then",
     '  echo "HAS_UPDATE=1"',
@@ -341,35 +187,16 @@ export function buildProxmoxAppsProbeScript(onlyVmid = null) {
     "    fi",
     "  done",
     "fi",
-    'echo "###DOCKER"',
-    "if command -v docker >/dev/null 2>&1; then",
-    '  echo "HAS_DOCKER=1"',
-    '  echo "---COMPOSE"',
-    "  docker compose ls --format json 2>/dev/null || true",
-    '  echo "---CONTAINERS"',
-    '  ids="$(docker ps -aq 2>/dev/null | tr "\\n" " ")"',
-    '  if [ -n "$ids" ]; then',
-    "    docker inspect $ids --format '{\"id\":\"{{.Id}}\",\"name\":\"{{.Name}}\",\"state\":\"{{.State.Status}}\",\"running\":{{.State.Running}},\"configImage\":\"{{.Config.Image}}\",\"imageId\":\"{{.Image}}\",\"ports\":{{json .NetworkSettings.Ports}},\"labels\":{{json .Config.Labels}}}' 2>/dev/null || true",
-    '    echo "---IMAGES"',
-    "    imgIds=\"$(docker inspect $ids --format '{{.Image}}' 2>/dev/null | sort -u | tr '\\n' ' ')\"",
-    "    [ -n \"$imgIds\" ] && docker image inspect $imgIds --format '{\"id\":\"{{.Id}}\",\"repoDigests\":{{json .RepoDigests}},\"labels\":{{json .Config.Labels}}}' 2>/dev/null || true",
-    "  fi",
-    "fi",
+    ...buildDockerProbeLines(),
     "__VARDLO_PROBE__",
     '      echo "###GUEST_END $vid"',
     '    } > "$out"',
-    '  ) &',
+    "  ) &",
     "done",
     "wait",
     'for f in "$PROBE_TMP"/*.txt; do [ -f "$f" ] && cat "$f"; done',
     'echo "###END"',
   ].filter(Boolean).join("\n")
-}
-
-function splitSection(text, name) {
-  const re = new RegExp(`###${name}\\n([\\s\\S]*?)(?=\\n###|$)`)
-  const m = text.match(re)
-  return m ? m[1].trim() : ""
 }
 
 function parseInnerHelper(raw) {
@@ -414,118 +241,6 @@ function parseInnerHelper(raw) {
     if (m) out.scriptName = m[1]
   }
   if (!out.slug) out.slug = out.scriptName
-  return out
-}
-
-function parseInnerDocker(raw) {
-  if (!raw || !raw.includes("HAS_DOCKER=1")) return null
-  const composeMatch = raw.match(/---COMPOSE\n([\s\S]*?)(?=\n---CONTAINERS|$)/)
-  const contMatch = raw.match(/---CONTAINERS\n([\s\S]*?)(?=\n---IMAGES|$)/)
-  const imgMatch = raw.match(/---IMAGES\n([\s\S]*)$/)
-
-  let composeProjects = []
-  const composeRaw = (composeMatch?.[1] || "").trim()
-  if (composeRaw.startsWith("[")) {
-    try {
-      composeProjects = JSON.parse(composeRaw)
-    } catch {
-      composeProjects = []
-    }
-  }
-
-  const containers = []
-  for (const line of (contMatch?.[1] || "").split("\n")) {
-    const s = line.trim()
-    if (!s.startsWith("{")) continue
-    try {
-      const c = JSON.parse(s)
-      containers.push({
-        id: String(c.id || ""),
-        name: String(c.name || "").replace(/^\//, ""),
-        state: String(c.state || ""),
-        running: Boolean(c.running),
-        configImage: String(c.configImage || ""),
-        imageId: String(c.imageId || ""),
-        ports: c.ports && typeof c.ports === "object" ? c.ports : {},
-        labels: c.labels && typeof c.labels === "object" ? c.labels : {},
-      })
-    } catch {
-      // Ungültige Zeile überspringen
-    }
-  }
-
-  const imagesById = {}
-  for (const line of (imgMatch?.[1] || "").split("\n")) {
-    const s = line.trim()
-    if (!s.startsWith("{")) continue
-    try {
-      const im = JSON.parse(s)
-      if (im.id) {
-        imagesById[String(im.id)] = {
-          id: String(im.id),
-          repoDigests: Array.isArray(im.repoDigests) ? im.repoDigests : [],
-          labels: im.labels && typeof im.labels === "object" ? im.labels : {},
-        }
-      }
-    } catch {
-      // Ungültige Zeile überspringen
-    }
-  }
-
-  return { composeProjects, containers, imagesById }
-}
-
-function parseInnerNet(raw) {
-  const out = { lanIps: [], tailscaleServe: [], listeners: [] }
-  if (!raw) return out
-
-  const ipsRaw = raw.match(/---IPS\n([\s\S]*?)(?=\n---SERVE|$)/)?.[1] || ""
-  const serveRaw = raw.match(/---SERVE\n([\s\S]*?)(?=\n---LISTEN|$)/)?.[1] || ""
-  const listenRaw = raw.match(/---LISTEN\n([\s\S]*)$/)?.[1] || ""
-
-  for (const line of ipsRaw.split("\n")) {
-    const [iface, cidr] = line.trim().split(/\s+/)
-    const ip = String(cidr || "").split("/")[0]
-    if (!iface || !ip) continue
-    if (/^(?:lo|docker\d*|br-|veth|virbr|tailscale\d*|tun\d*|tap\d*)/.test(iface)) continue
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && !out.lanIps.includes(ip)) {
-      out.lanIps.push(ip)
-    }
-  }
-
-  let currentServeBase = ""
-  for (const line of serveRaw.split("\n")) {
-    const trimmed = line.trim()
-    const baseMatch = trimmed.match(/^(https?:\/\/[A-Za-z0-9._-]+(?::\d+)?)/i)
-    if (baseMatch) {
-      currentServeBase = baseMatch[1]
-      continue
-    }
-    if (currentServeBase) {
-      const targetMatch = trimmed.match(/\|--\s+(\S+)\s+proxy\s+https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)/i)
-      if (targetMatch) {
-        const path = targetMatch[1] === "/" ? "" : targetMatch[1]
-        const targetPort = Number(targetMatch[2])
-        if (targetPort > 0) {
-          out.tailscaleServe.push({ url: `${currentServeBase}${path}`, targetPort })
-        }
-      }
-    }
-  }
-
-  for (const line of listenRaw.split("\n")) {
-    const [addrPart, procPart] = line.trim().split("\t")
-    if (!addrPart) continue
-    const lastColon = addrPart.lastIndexOf(":")
-    if (lastColon < 0) continue
-    const hostRaw = addrPart.slice(0, lastColon).replace(/^\[|\]$/g, "").split("%")[0]
-    const port = Number(addrPart.slice(lastColon + 1))
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) continue
-    const proc = procPart?.match(/\("([^"]+)"/)?.[1] || ""
-    const isLoopback = hostRaw === "127.0.0.1" || hostRaw === "::1"
-    out.listeners.push({ host: hostRaw, port, proc, isLoopback })
-  }
-
   return out
 }
 
@@ -612,220 +327,6 @@ export function parseProxmoxAppsProbe(stdout) {
   return [...guests.values()].sort((a, b) => a.vmid - b.vmid)
 }
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = HTTP_TIMEOUT_MS) {
-  const res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) })
-  const text = await res.text()
-  let data = null
-  try {
-    data = JSON.parse(text)
-  } catch {
-    data = null
-  }
-  return { ok: res.ok, status: res.status, headers: res.headers, data, rawText: text }
-}
-
-function parseBearerChallenge(wwwHeader, fallbackScope) {
-  const realm = wwwHeader.match(/realm="([^"]+)"/i)?.[1] || ""
-  if (!realm) return null
-  const u = validateSafeHttpsUrl(realm)
-  const service = wwwHeader.match(/service="([^"]+)"/i)?.[1] || ""
-  const scope = wwwHeader.match(/scope="([^"]+)"/i)?.[1] || fallbackScope
-  if (service) u.searchParams.set("service", service)
-  if (scope) u.searchParams.set("scope", scope)
-  return u.toString()
-}
-
-async function ociFetchManifest(registry, repo, reference, acceptHeader, tokenState) {
-  const url = validateSafeHttpsUrl(`https://${registry}/v2/${repo}/manifests/${reference}`).toString()
-  const headers = { Accept: acceptHeader }
-  if (tokenState.token) headers.Authorization = `Bearer ${tokenState.token}`
-
-  let res = await fetch(url, { headers, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })
-  if (res.status === 401) {
-    const www = res.headers.get("www-authenticate") || ""
-    const tokUrl = parseBearerChallenge(www, `repository:${repo}:pull`)
-    if (tokUrl) {
-      const tokRes = await fetchJsonWithTimeout(tokUrl, {}, HTTP_TIMEOUT_MS)
-      const tok = tokRes.data?.token || tokRes.data?.access_token || ""
-      if (tok) {
-        tokenState.token = tok
-        res = await fetch(url, {
-          headers: { Accept: acceptHeader, Authorization: `Bearer ${tok}` },
-          signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-        })
-      }
-    }
-  }
-  const rawBody = await res.text()
-  let json = null
-  try {
-    json = JSON.parse(rawBody)
-  } catch {
-    json = null
-  }
-  const headerDigest = res.headers.get("docker-content-digest") || ""
-  const computedDigest = rawBody ? `sha256:${createHash("sha256").update(rawBody).digest("hex")}` : ""
-  return {
-    ok: res.ok,
-    status: res.status,
-    digest: (headerDigest || computedDigest).toLowerCase(),
-    json,
-  }
-}
-
-export async function checkOciImageStatus(
-  imageRef,
-  { localDigests = [], repoDigests = [], composeProject = "", localVersion = "", arch = "amd64", force = false } = {}
-) {
-  const parsed = parseImageRef(imageRef, repoDigests)
-  const isBareComposeBuild =
-    Boolean(composeProject) &&
-    !String(imageRef || "").includes("/") &&
-    !String(imageRef || "").includes(":") &&
-    String(imageRef || "").startsWith(`${composeProject}-`)
-
-  if (parsed.localOnly || isBareComposeBuild) {
-    return {
-      ...parsed,
-      localOnly: true,
-      pinMode: "local",
-      remoteDigest: "",
-      remotePlatformDigest: "",
-      availableVersion: localVersion || "",
-      updateAvailable: false,
-      digestChanged: false,
-      checkError: "",
-    }
-  }
-  if (parsed.pinnedByDigest) {
-    return {
-      ...parsed,
-      pinMode: "digest",
-      remoteDigest: "",
-      remotePlatformDigest: "",
-      availableVersion: localVersion || parsed.tag,
-      updateAvailable: false,
-      digestChanged: false,
-      checkError: "",
-    }
-  }
-
-  const versionPinned = isVersionPinnedTag(parsed.tag)
-  const cacheKey = `${parsed.registry}/${parsed.repo}:${parsed.tag}@${arch}`
-  let remote = !force ? ociCache.get(cacheKey) : null
-  if (remote && Date.now() - remote.ts > CACHE_TTL_OCI_MS) remote = null
-
-  if (!remote) {
-    try {
-      const tokenState = { token: "" }
-      const top = await ociFetchManifest(parsed.registry, parsed.repo, parsed.tag, OCI_ACCEPT, tokenState)
-      if (!top.ok || !top.json) {
-        const bareDockerHubMissing = !String(imageRef || "").includes("/") && (top.status === 401 || top.status === 404)
-        return {
-          ...parsed,
-          localOnly: bareDockerHubMissing,
-          pinMode: bareDockerHubMissing ? "local" : (versionPinned ? "version-tag" : "floating"),
-          remoteDigest: "",
-          remotePlatformDigest: "",
-          availableVersion: localVersion || "",
-          updateAvailable: false,
-          digestChanged: false,
-          checkError: bareDockerHubMissing ? "" : `Registry HTTP ${top.status}`,
-        }
-      }
-
-      let remoteDigest = top.digest
-      let remotePlatformDigest = top.digest
-      let configDigest = top.json?.config?.digest || ""
-      const manifests = Array.isArray(top.json?.manifests) ? top.json.manifests : null
-
-      if (manifests && manifests.length > 0) {
-        const matchArch = arch === "arm64" || arch === "aarch64" ? "arm64" : "amd64"
-        const picked =
-          manifests.find((m) => m.platform?.os === "linux" && m.platform?.architecture === matchArch) ||
-          manifests.find((m) => m.platform?.os === "linux") ||
-          manifests[0]
-        if (picked?.digest) {
-          remotePlatformDigest = String(picked.digest).toLowerCase()
-        }
-      }
-
-      remote = {
-        ts: Date.now(),
-        remoteDigest,
-        remotePlatformDigest,
-        manifests,
-        configDigest,
-        remoteVersion: "",
-      }
-
-      // Config-Blob nur abrufen, wenn sich der Digest unterscheidet oder lokal keine Version bekannt ist
-      const localSet = new Set(localDigests.map((d) => String(d).toLowerCase()))
-      const digestMatches =
-        (remoteDigest && localSet.has(remoteDigest)) ||
-        (remotePlatformDigest && localSet.has(remotePlatformDigest))
-
-      if (!digestMatches || !localVersion) {
-        if (!configDigest && remotePlatformDigest && remotePlatformDigest !== remoteDigest) {
-          const plat = await ociFetchManifest(parsed.registry, parsed.repo, remotePlatformDigest, OCI_ACCEPT, tokenState)
-          configDigest = plat.json?.config?.digest || ""
-        }
-        if (configDigest) {
-          const blobUrl = validateSafeHttpsUrl(`https://${parsed.registry}/v2/${parsed.repo}/blobs/${configDigest}`).toString()
-          const blobRes = await fetchJsonWithTimeout(
-            blobUrl,
-            tokenState.token ? { headers: { Authorization: `Bearer ${tokenState.token}` } } : {},
-            HTTP_TIMEOUT_MS
-          )
-          const labels = blobRes.data?.config?.Labels || {}
-          const v = labels["org.opencontainers.image.version"] || ""
-          if (v) remote.remoteVersion = String(v).trim()
-        }
-      } else {
-        remote.remoteVersion = localVersion
-      }
-
-      ociCache.set(cacheKey, remote)
-    } catch (e) {
-      return {
-        ...parsed,
-        pinMode: versionPinned ? "version-tag" : "floating",
-        remoteDigest: "",
-        remotePlatformDigest: "",
-        availableVersion: localVersion || "",
-        updateAvailable: false,
-        digestChanged: false,
-        checkError: String(e?.message || "Registry-Fehler").slice(-160),
-      }
-    }
-  }
-
-  const localSet = new Set(localDigests.map((d) => String(d).toLowerCase()))
-  const digestMatches =
-    (remote.remoteDigest && localSet.has(remote.remoteDigest)) ||
-    (remote.remotePlatformDigest && localSet.has(remote.remotePlatformDigest))
-  const digestChanged = localSet.size > 0 ? !digestMatches : false
-  const updateAvailable = !versionPinned && digestChanged
-
-  const shortLocal = localDigests[0] ? localDigests[0].replace(/^sha256:/, "").slice(0, 8) : ""
-  const shortRemote = (remote.remoteDigest || remote.remotePlatformDigest || "").replace(/^sha256:/, "").slice(0, 8)
-
-  const resolvedCurrent = localVersion || (digestChanged && shortLocal ? `${parsed.tag} (${shortLocal})` : parsed.tag)
-  const resolvedAvailable = remote.remoteVersion || (digestChanged && shortRemote ? `${parsed.tag} (${shortRemote})` : resolvedCurrent)
-
-  return {
-    ...parsed,
-    pinMode: versionPinned ? "version-tag" : "floating",
-    remoteDigest: remote.remoteDigest,
-    remotePlatformDigest: remote.remotePlatformDigest,
-    currentVersion: resolvedCurrent,
-    availableVersion: updateAvailable ? resolvedAvailable : resolvedCurrent,
-    updateAvailable,
-    digestChanged,
-    checkError: "",
-  }
-}
-
 async function fetchHelperMeta(slug, scriptName, baseUrl, fallbackTitle, force = false) {
   const cleanSlug = SAFE_SLUG_RE.test(slug) ? slug : ""
   const cleanName = SAFE_SLUG_RE.test(scriptName) ? scriptName : cleanSlug
@@ -847,7 +348,6 @@ async function fetchHelperMeta(slug, scriptName, baseUrl, fallbackTitle, force =
   const info = infoRes?.ok && infoRes.data ? infoRes.data : {}
   const parsed = parseHelperScriptMeta(ctRes, cleanSlug || cleanName, info.name || fallbackTitle)
 
-  // Falls ct/<slug>.sh kein Repo nennt, optional install/<slug>-install.sh auf *_gh_release prüfen
   if (!parsed.githubRepo && cleanName) {
     const instUrl = `${normBase}/install/${encodeURIComponent(cleanName)}-install.sh`
     const instTxt = await fetch(instUrl, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })
@@ -916,271 +416,24 @@ async function readHelperSelfVersion(cfg, vmid, binPath) {
   }
 }
 
-function pickPrimaryComposeContainer(containers, projectName) {
-  const projLower = String(projectName || "").toLowerCase()
-  const isInfra = (c) => {
-    const img = c.configImage.toLowerCase()
-    const nm = c.name.toLowerCase()
-    return INFRA_IMAGE_HINTS.some((h) => img.includes(`/${h}`) || img.startsWith(`${h}:`) || nm.endsWith(`-${h}`) || nm.endsWith(`_${h}`))
-  }
-  return (
-    containers.find((c) => !isInfra(c) && c.name.toLowerCase().includes(`${projLower}_server`)) ||
-    containers.find((c) => !isInfra(c) && c.name.toLowerCase().includes(`${projLower}-server`)) ||
-    containers.find((c) => !isInfra(c) && (c.labels["org.opencontainers.image.version"] || c.name.toLowerCase().includes(projLower))) ||
-    containers.find((c) => !isInfra(c)) ||
-    containers[0]
-  )
-}
-
-function formatHttpUrl(scheme, host, port) {
-  const cleanHost = String(host || "").trim()
-  if (!cleanHost) return ""
-  const p = Number(port)
-  const portSuffix = (scheme === "https" && p === 443) || (scheme === "http" && p === 80) ? "" : `:${p}`
-  const candidate = `${scheme}://${cleanHost}${portSuffix}`
-  try {
-    const u = new URL(candidate)
-    if (u.protocol !== "http:" && u.protocol !== "https:") return ""
-    return u.toString().replace(/\/$/, "")
-  } catch {
-    return ""
-  }
-}
-
-function isWildcardBind(hostIp) {
-  return !hostIp || hostIp === "0.0.0.0" || hostIp === "::" || hostIp === "*"
-}
-
-function isLoopbackBind(hostIp) {
-  return hostIp === "127.0.0.1" || hostIp === "::1" || hostIp === "localhost"
-}
-
-function collectAppUrls(entries, net) {
-  if (!net) return []
-  const tsUrls = []
-  const httpsUrls = []
-  const httpUrls = []
-  const primaryLanIp = net.lanIps?.[0] || ""
-  const serveByPort = new Map()
-  for (const s of net.tailscaleServe || []) {
-    if (!serveByPort.has(s.targetPort)) serveByPort.set(s.targetPort, [])
-    serveByPort.get(s.targetPort).push(s.url)
-  }
-
-  for (const e of entries) {
-    if (!e.hostPort || NON_HTTP_PORTS.has(e.hostPort)) continue
-    if (e.isLoopback) {
-      for (const tsUrl of serveByPort.get(e.hostPort) || []) {
-        if (!tsUrls.includes(tsUrl)) tsUrls.push(tsUrl)
-      }
-      continue
-    }
-    const targetHost = isWildcardBind(e.hostIp) ? primaryLanIp : e.hostIp
-    if (!targetHost || targetHost.includes(":")) continue
-    const url = formatHttpUrl(e.isTls ? "https" : "http", targetHost, e.hostPort)
-    if (!url) continue
-    if (e.isTls) {
-      if (!httpsUrls.includes(url)) httpsUrls.push(url)
-    } else if (!httpUrls.includes(url)) {
-      httpUrls.push(url)
-    }
-  }
-
-  return [...tsUrls, ...httpsUrls, ...httpUrls].slice(0, 3)
-}
-
-function extractDockerAppUrls(containers, net) {
-  const entries = []
-  for (const c of containers) {
-    for (const [containerSpec, bindings] of Object.entries(c.ports || {})) {
-      if (!Array.isArray(bindings) || bindings.length === 0) continue
-      const cPort = Number(String(containerSpec).split("/")[0])
-      if (NON_HTTP_PORTS.has(cPort)) continue
-
-      for (const b of bindings) {
-        const hostIp = String(b?.HostIp || "").trim()
-        const hostPort = Number(b?.HostPort || 0)
-        if (hostIp === "::" && bindings.some((other) => other?.HostIp === "0.0.0.0" && Number(other?.HostPort) === hostPort)) {
-          continue
-        }
-        entries.push({
-          hostIp,
-          hostPort,
-          isLoopback: isLoopbackBind(hostIp),
-          isTls: hostPort === 443 || hostPort === 8443 || hostPort === 9443 || cPort === 443,
-        })
-      }
-    }
-  }
-  return collectAppUrls(entries, net)
-}
-
-function extractHelperAppUrls(net) {
-  if (!net) return []
-  const entries = (net.listeners || [])
-    .filter((l) => !(l.proc && NON_APP_PROCESS_RE.test(l.proc)))
-    .map((l) => ({
-      hostIp: l.host,
-      hostPort: l.port,
-      isLoopback: l.isLoopback,
-      isTls: l.port === 443 || l.port === 8443 || l.port === 9443,
-    }))
-  return collectAppUrls(entries, net)
-}
-
-function formatVersionDisplay(ver) {
-  const s = String(ver || "").trim()
-  if (!s) return ""
-  if (/^\d+\.\d+/.test(s)) return `v${s}`
-  return s
-}
-
 export async function buildProxmoxAppsModel(parsedGuests, { cfg = null, force = false } = {}) {
   const apps = []
   const workQueue = []
 
   for (const guest of parsedGuests) {
-    // 1. Docker / Compose Apps (nur bei laufenden LXCs sichtbar)
+    // 1. Docker / Compose Apps
     if (guest.docker && guest.docker.containers.length > 0) {
-      const composeGroups = new Map()
-      const standalone = []
-
-      for (const c of guest.docker.containers) {
-        const proj = String(c.labels["com.docker.compose.project"] || "").trim()
-        if (proj) {
-          if (!composeGroups.has(proj)) composeGroups.set(proj, [])
-          composeGroups.get(proj).push(c)
-        } else {
-          standalone.push(c)
-        }
-      }
-
-      const composeMap = new Map()
-      for (const p of guest.docker.composeProjects || []) {
-        if (p?.Name) composeMap.set(String(p.Name), String(p.ConfigFiles || ""))
-      }
-
-      for (const [project, containers] of composeGroups.entries()) {
-        const cfgRaw =
-          containers.map((c) => c.labels["com.docker.compose.project.config_files"]).find(Boolean) ||
-          composeMap.get(project) ||
-          ""
-        const composeFiles = String(cfgRaw)
-          .split(",")
-          .map((s) => s.trim())
-          .filter((p) => SAFE_PATH_RE.test(p) && /\.(ya?ml)$/i.test(p))
-
-        workQueue.push(async () => {
-          const primary = pickPrimaryComposeContainer(containers, project)
-          const svcChecks = await Promise.all(
-            containers.map(async (c) => {
-              const imgObj = guest.docker.imagesById[c.imageId] || {}
-              const localDigests = extractDigestList(imgObj.repoDigests, c.imageId)
-              const localVersion = String(
-                c.labels["org.opencontainers.image.version"] ||
-                imgObj.labels?.["org.opencontainers.image.version"] ||
-                ""
-              ).trim()
-              const oci = await checkOciImageStatus(c.configImage, {
-                localDigests,
-                repoDigests: imgObj.repoDigests || [],
-                composeProject: project,
-                localVersion,
-                arch: guest.arch,
-                force,
-              })
-              return {
-                name: String(c.labels["com.docker.compose.service"] || c.name),
-                containerName: c.name,
-                image: c.configImage,
-                running: c.running,
-                pinMode: oci.pinMode,
-                currentVersion: oci.currentVersion || localVersion || oci.tag || "",
-                availableVersion: oci.availableVersion || "",
-                updateAvailable: oci.updateAvailable,
-                checkError: oci.checkError,
-              }
-            })
-          )
-
-          const primarySvc = svcChecks.find((s) => s.containerName === primary.name) || svcChecks[0]
-          const updatedSvc = svcChecks.find((s) => s.updateAvailable) || null
-          const anyRunning = containers.some((c) => c.running)
-          const hasFloating = svcChecks.some((s) => s.pinMode === "floating")
-          const allLocal = svcChecks.every((s) => s.pinMode === "local")
-          const allPinned = !allLocal && !hasFloating
-
-          let updateNote = ""
-          if (composeFiles.length === 0) updateNote = "Compose-Pfad nicht gefunden"
-          else if (allLocal) updateNote = "Lokales Image ohne Registry-Upstream"
-          else if (allPinned) updateNote = "Fixierte Versionen in Compose-Datei"
-
-          const checkErrors = svcChecks.map((s) => s.checkError).filter(Boolean)
-          const rawTitleLabel = String(primary.labels["org.opencontainers.image.title"] || "").trim()
-          const useImageTitle =
-            Boolean(rawTitleLabel) &&
-            (containers.length === 1 || rawTitleLabel.toLowerCase().includes(project.toLowerCase()))
-          const titleLabel = useImageTitle ? rawTitleLabel : project
-
-          apps.push({
-            id: `compose:${project}`,
-            vmid: guest.vmid,
-            guestName: guest.name,
-            guestRunning: guest.running,
-            name: prettifyName(titleLabel),
-            sourceType: "docker-compose",
-            running: anyRunning,
-            composeFiles,
-            urls: extractDockerAppUrls(containers, guest.net),
-            currentVersion: formatVersionDisplay(primarySvc?.currentVersion || ""),
-            availableVersion: formatVersionDisplay(
-              updatedSvc
-                ? (primarySvc?.updateAvailable ? primarySvc.availableVersion : updatedSvc.availableVersion)
-                : (primarySvc?.availableVersion || primarySvc?.currentVersion || "")
-            ),
-            updateAvailable: Boolean(updatedSvc) && composeFiles.length > 0,
-            updateSupported: composeFiles.length > 0 && hasFloating,
-            updateNote,
-            checkError: checkErrors[0] || "",
-            services: svcChecks,
-          })
-        })
-      }
-
-      for (const c of standalone) {
-        workQueue.push(async () => {
-          const imgObj = guest.docker.imagesById[c.imageId] || {}
-          const localDigests = extractDigestList(imgObj.repoDigests, c.imageId)
-          const localVersion = String(
-            c.labels["org.opencontainers.image.version"] ||
-            imgObj.labels?.["org.opencontainers.image.version"] ||
-            ""
-          ).trim()
-          const oci = await checkOciImageStatus(c.configImage, {
-            localDigests,
-            repoDigests: imgObj.repoDigests || [],
-            localVersion,
-            arch: guest.arch,
-            force,
-          })
-          apps.push({
-            id: `docker:${c.name}`,
-            vmid: guest.vmid,
-            guestName: guest.name,
-            guestRunning: guest.running,
-            name: prettifyName(c.labels["org.opencontainers.image.title"] || c.name),
-            sourceType: "docker-container",
-            running: c.running,
-            urls: extractDockerAppUrls([c], guest.net),
-            currentVersion: formatVersionDisplay(oci.currentVersion || localVersion || oci.tag || ""),
-            availableVersion: formatVersionDisplay(oci.availableVersion || ""),
-            updateAvailable: oci.updateAvailable,
-            updateSupported: false,
-            updateNote: "Einzelcontainer ohne Compose-Datei",
-            checkError: oci.checkError || "",
-          })
-        })
-      }
+      buildDockerAppWorkQueue(guest.docker, guest.net, {
+        arch: guest.arch,
+        force,
+        baseFields: {
+          vmid: guest.vmid,
+          guestName: guest.name,
+          guestRunning: guest.running,
+        },
+        targetApps: apps,
+        targetQueue: workQueue,
+      })
     }
 
     // 2. Proxmox Helper Scripts (`community-scripts`)
@@ -1348,7 +601,7 @@ export async function discoverProxmoxApps({ force = false, onlyVmid = null } = {
 
 export function invalidateProxmoxAppsCache() {
   appsCache.clear()
-  ociCache.clear()
+  clearOciCache()
   ghReleaseCache.clear()
 }
 
@@ -1357,12 +610,10 @@ export function buildAppUpdateCommand(app) {
   if (!Number.isInteger(vmid) || vmid <= 0) throw new Error("Ungültige VMID")
 
   if (app.sourceType === "docker-compose") {
-    const files = validateComposeFiles(app.composeFiles)
-    const fArgs = files.map((f) => `-f ${shellQuote(f)}`).join(" ")
-    const inner = `export LC_ALL=C; docker compose ${fArgs} pull && docker compose ${fArgs} up -d`
+    const { innerCommand, label } = buildDockerComposeShellCommand(app)
     return {
-      command: `LC_ALL=C pct exec ${vmid} -- sh -c ${shellQuote(inner)}`,
-      label: `docker compose pull && up -d`,
+      command: `LC_ALL=C pct exec ${vmid} -- sh -c ${shellQuote(innerCommand)}`,
+      label,
     }
   }
 
@@ -1436,41 +687,7 @@ export async function runProxmoxAppUpdate({ vmid, appId }, onLog = null) {
     const { command, label } = buildAppUpdateCommand(targetApp)
     onLog?.({ typ: "info", line: `Starte ${targetApp.name} (${label})…` })
 
-    const exitRes = await new Promise((resolve) => {
-      const child = spawn("ssh", [...sshTarget, command], { stdio: ["ignore", "pipe", "pipe"] })
-      let tail = ""
-      let killedByTimeout = false
-      const timer = setTimeout(() => {
-        killedByTimeout = true
-        child.kill("SIGTERM")
-      }, 300000)
-
-      const pushChunk = (buf) => {
-        const cleaned = stripAnsi(buf.toString("utf8"))
-        tail = (tail + cleaned).slice(-4000)
-        for (const rawLine of cleaned.split(/\r?\n|\r/)) {
-          const line = rawLine.trimEnd()
-          if (!line.trim()) continue
-          if (/^perl: warning:|^\s*(LANGUAGE|LC_ALL|LANG)\s*=|setlocale: LC_ALL:/i.test(line)) continue
-          onLog?.({ typ: "log", line })
-        }
-      }
-
-      child.stdout.on("data", pushChunk)
-      child.stderr.on("data", pushChunk)
-      child.on("error", (err) => {
-        clearTimeout(timer)
-        resolve({ code: 1, tail: String(err?.message || "SSH-Fehler").slice(-200) })
-      })
-      child.on("close", (code) => {
-        clearTimeout(timer)
-        if (killedByTimeout) {
-          resolve({ code: 124, tail: "Zeitüberschreitung nach 5 Minuten" })
-        } else {
-          resolve({ code: code ?? 1, tail })
-        }
-      })
-    })
+    const exitRes = await streamShellCommand("ssh", [...sshTarget, command], { onLog })
 
     if (exitRes.code !== 0) {
       const reason = exitRes.tail.trim().split("\n").slice(-3).join(" · ").slice(-200) || `Exit-Code ${exitRes.code}`

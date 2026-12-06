@@ -756,6 +756,229 @@ console.log('PROXMOX_APPS_OK');
     _assert(res.returncode == 0 and "PROXMOX_APPS_OK" in res.stdout, f"Proxmox-Apps Gate fehlgeschlagen: {res.stdout} {res.stderr}")
 
 
+def test_host_apps_module() -> None:
+    """Prüft universelle Host-App-Erkennung, Link-Local-Filter, Bind-Mount-Auflösung & Update-Schutz (Gesund + Sabotagen)."""
+    sample_host_probe = "\n".join([
+        "###START",
+        "###ARCH",
+        "x86_64",
+        "###NET",
+        "---IPS",
+        "ovs_eth0\t192.0.2.6/24",
+        "ovs_eth1\t169.254.200.181/16",
+        "hassio\t172.30.32.1/23",
+        "docker0\t172.17.0.1/16",
+        "tailscale0\t100.64.0.6/32",
+        "---SERVE",
+        "---LISTEN",
+        "###DOCKER",
+        "HAS_DOCKER=1",
+        "DOCKER_BIN=/usr/local/bin/docker",
+        "---COMPOSE",
+        json.dumps([{"Name": "media-stack", "Status": "running(3)", "ConfigFiles": "/data/compose/47/docker-compose.yml"}]),
+        "---CONTAINERS",
+        json.dumps({
+            "id": "m1",
+            "name": "/radarr",
+            "state": "running",
+            "running": True,
+            "configImage": "ghcr.io/example/radarr:latest",
+            "imageId": "sha256:1111",
+            "ports": {"7878/tcp": [{"HostIp": "0.0.0.0", "HostPort": "7878"}]},
+            "labels": {
+                "com.docker.compose.project": "media-stack",
+                "com.docker.compose.service": "radarr",
+                "com.docker.compose.project.config_files": "/data/compose/47/docker-compose.yml",
+                "org.opencontainers.image.version": "5.0.0",
+            },
+        }),
+        json.dumps({
+            "id": "m2",
+            "name": "/sonarr",
+            "state": "running",
+            "running": True,
+            "configImage": "ghcr.io/example/sonarr:latest",
+            "imageId": "sha256:2222",
+            "ports": {"8989/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8989"}]},
+            "labels": {
+                "com.docker.compose.project": "media-stack",
+                "com.docker.compose.service": "sonarr",
+                "com.docker.compose.project.config_files": "/data/compose/47/docker-compose.yml",
+                "org.opencontainers.image.version": "4.0.0",
+            },
+        }),
+        json.dumps({
+            "id": "m3",
+            "name": "/media-db",
+            "state": "running",
+            "running": True,
+            "configImage": "postgres:17",
+            "imageId": "sha256:3333",
+            "ports": {"5432/tcp": [{"HostIp": "0.0.0.0", "HostPort": "5432"}]},
+            "labels": {
+                "com.docker.compose.project": "media-stack",
+                "com.docker.compose.service": "db",
+                "com.docker.compose.project.config_files": "/data/compose/47/docker-compose.yml",
+            },
+        }),
+        json.dumps({
+            "id": "bx1",
+            "name": "/buildx_buildkit_multiarch0",
+            "state": "running",
+            "running": True,
+            "configImage": "moby/buildkit:buildx-stable-1",
+            "imageId": "sha256:4444",
+            "ports": {},
+            "labels": {},
+        }),
+        json.dumps({
+            "id": "s1",
+            "name": "/stopped-demo",
+            "state": "exited",
+            "running": False,
+            "configImage": "ghcr.io/example/stopped:latest",
+            "imageId": "sha256:5555",
+            "ports": {"8080/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}]},
+            "labels": {"org.opencontainers.image.title": "Baseimage-ubuntu"},
+        }),
+        json.dumps({
+            "id": "lk1",
+            "name": "/locked-svc",
+            "state": "running",
+            "running": True,
+            "configImage": "ghcr.io/example/locked:latest",
+            "imageId": "sha256:6666",
+            "ports": {"9001/tcp": [{"HostIp": "0.0.0.0", "HostPort": "9001"}]},
+            "labels": {
+                "com.docker.compose.project": "locked-stack",
+                "com.docker.compose.service": "web",
+                "com.docker.compose.project.config_files": "/root/secret/docker-compose.yml",
+            },
+        }),
+        "---IMAGES",
+        json.dumps({"id": "sha256:1111", "repoDigests": ["ghcr.io/example/radarr@sha256:1111"], "labels": {}}),
+        json.dumps({"id": "sha256:2222", "repoDigests": ["ghcr.io/example/sonarr@sha256:2222"], "labels": {}}),
+        json.dumps({"id": "sha256:3333", "repoDigests": ["postgres@sha256:3333"], "labels": {}}),
+        json.dumps({"id": "sha256:5555", "repoDigests": ["ghcr.io/example/stopped@sha256:5555"], "labels": {}}),
+        json.dumps({"id": "sha256:6666", "repoDigests": ["ghcr.io/example/locked@sha256:6666"], "labels": {}}),
+        "---FILEPERM",
+        "HAS_FILEPERM=1",
+        "OK\t/data/compose/47/docker-compose.yml\t/volume1/docker/portainer/compose/47/docker-compose.yml\t/volume1/docker/portainer/compose/47/stack.env",
+        "###END",
+    ])
+
+    with tempfile.TemporaryDirectory(prefix="host_apps_gate_") as tmp_str:
+        ep_file = Path(tmp_str) / "endpoints.json"
+        ep_file.write_text(json.dumps([{
+            "id": "ds",
+            "name": "TestNAS",
+            "kind": "diskstation",
+            "transport": "ssh",
+            "host": "192.0.2.6",
+            "user": "tester",
+            "port": 22,
+            "rootDir": "/volume1",
+            "enabled": True,
+            "allowActions": False,
+            "builtin": True,
+        }]), encoding="utf-8")
+
+        js = f"""
+import {{
+  parseHostAppsProbe,
+  buildHostAppsModel,
+  validateHostAppActionInput,
+  buildHostAppUpdateCommand,
+  runHostAppUpdate,
+}} from './server/host-apps.mjs';
+
+const parsed = parseHostAppsProbe({json.dumps(sample_host_probe)});
+if (JSON.stringify(parsed.net.lanIps) !== JSON.stringify(['192.0.2.6'])) {{
+  throw new Error('Link-Local/Bridge-IPs nicht sauber gefiltert: ' + JSON.stringify(parsed.net.lanIps));
+}}
+
+const origFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {{
+  const u = String(url);
+  if (u.includes('ghcr.io/token')) return new Response(JSON.stringify({{ token: 'tok' }}), {{ status: 200 }});
+  if (u.includes('/radarr/manifests/latest')) {{
+    return new Response(JSON.stringify({{ config: {{ digest: 'sha256:rcfg' }} }}), {{
+      status: 200,
+      headers: {{ 'docker-content-digest': 'sha256:9999' }},
+    }});
+  }}
+  if (u.includes('/radarr/blobs/sha256:rcfg')) {{
+    return new Response(JSON.stringify({{ config: {{ Labels: {{ 'org.opencontainers.image.version': '5.2.0' }} }} }}), {{ status: 200 }});
+  }}
+  if (u.includes('/manifests/')) {{
+    return new Response(JSON.stringify({{ config: {{ digest: 'sha256:same' }} }}), {{
+      status: 200,
+      headers: {{ 'docker-content-digest': 'sha256:2222' }},
+    }});
+  }}
+  return new Response('Not Found', {{ status: 404 }});
+}};
+
+try {{
+  const apps = await buildHostAppsModel({{ hostId: 'ds', hostName: 'TestNAS', parsed, force: true }});
+  if (apps.some((a) => a.id.includes('buildx'))) {{
+    throw new Error('Interner buildx-Container darf nicht als App erscheinen');
+  }}
+  const media = apps.find((a) => a.id === 'compose:media-stack');
+  const stopped = apps.find((a) => a.id === 'docker:stopped-demo');
+  const locked = apps.find((a) => a.id === 'compose:locked-stack');
+  if (!media || !media.updateAvailable || !media.updateSupported || media.availableVersion !== 'v5.2.0') {{
+    throw new Error('Multi-Service-Compose falsch erkannt: ' + JSON.stringify(media));
+  }}
+  if (JSON.stringify(media.urls) !== JSON.stringify(['http://192.0.2.6:7878', 'http://192.0.2.6:8989'])) {{
+    throw new Error('Multi-UI-URLs falsch: ' + JSON.stringify(media.urls));
+  }}
+  const cmd = buildHostAppUpdateCommand(media);
+  if (!cmd.innerCommand.includes('-p \\'media-stack\\'') || !cmd.innerCommand.includes('--env-file \\'/volume1/docker/portainer/compose/47/stack.env\\'') || !cmd.innerCommand.includes('\\'/usr/local/bin/docker\\'')) {{
+    throw new Error('Portainer/DS Compose-Befehl unvollständig: ' + cmd.innerCommand);
+  }}
+  if (!stopped || (stopped.urls && stopped.urls.length > 0) || stopped.updateSupported) {{
+    throw new Error('Gestoppter Container darf keine URL oder Update-Button liefern: ' + JSON.stringify(stopped));
+  }}
+  if (!locked || locked.updateSupported || !locked.updateNote.includes('nicht lesbar')) {{
+    throw new Error('Unlesbare Compose-Datei nicht korrekt markiert: ' + JSON.stringify(locked));
+  }}
+}} finally {{
+  globalThis.fetch = origFetch;
+}}
+
+// Sabotage HA1: Unvollständige Probe
+let ha1 = false;
+try {{ parseHostAppsProbe('###START\\n###ARCH'); }} catch {{ ha1 = true; }}
+if (!ha1) throw new Error('Sabotage HA1 fehlgeschlagen');
+
+// Sabotage HA2: Ungültige HostID / AppID
+let ha2a = false, ha2b = false;
+try {{ validateHostAppActionInput({{ hostId: 'proxmox', appId: 'compose:demo' }}); }} catch {{ ha2a = true; }}
+try {{ validateHostAppActionInput({{ hostId: 'ds', appId: 'compose:demo; rm -rf /' }}); }} catch {{ ha2b = true; }}
+if (!ha2a || !ha2b) throw new Error('Sabotage HA2 fehlgeschlagen');
+
+// Sabotage HA3: Unsichere Compose-Projekt-/Env-/Binary-Angabe
+let ha3a = false, ha3b = false;
+try {{ buildHostAppUpdateCommand({{ sourceType: 'docker-compose', composeFiles: ['/opt/app/compose.yml'], composeProject: 'bad;id' }}); }} catch {{ ha3a = true; }}
+try {{ buildHostAppUpdateCommand({{ sourceType: 'docker-compose', composeFiles: ['/opt/app/compose.yml'], composeEnvFiles: ['/opt/../secret.env'] }}); }} catch {{ ha3b = true; }}
+if (!ha3a || !ha3b) throw new Error('Sabotage HA3 fehlgeschlagen');
+
+// Sabotage HA4: Schreibgeschützter Endpunkt (allowActions: false) muss Update blockieren
+let ha4 = false;
+try {{
+  await runHostAppUpdate({{ hostId: 'ds', appId: 'compose:media-stack' }}, null, {{ endpointsPath: {json.dumps(str(ep_file))} }});
+}} catch (e) {{
+  if (String(e.message).includes('gesperrt')) ha4 = true;
+}}
+if (!ha4) throw new Error('Sabotage HA4 fehlgeschlagen: schreibgeschützter Host nicht blockiert');
+
+console.log('HOST_APPS_OK');
+"""
+        res = subprocess.run(["node", "--input-type=module", "-e", js], cwd=str(REPO_DIR), capture_output=True, text=True, timeout=15)
+        _assert(res.returncode == 0 and "HOST_APPS_OK" in res.stdout, f"Host-Apps Gate fehlgeschlagen: {res.stdout} {res.stderr}")
+
+
 def test_dashboard_layout() -> None:
     """Prüft server/layout.mjs Persistenz & Validierung (Gesund-Lauf + Sabotagen)."""
     with tempfile.TemporaryDirectory(prefix="layout_gate_") as tmp_str:
@@ -1845,6 +2068,7 @@ def main() -> int:
     test_vps_volumes_collector()
     test_proxmox_module()
     test_proxmox_apps_module()
+    test_host_apps_module()
     test_dashboard_layout()
     test_endpoints_and_remote_collector()
     test_snippets_store()

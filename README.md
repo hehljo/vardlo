@@ -39,6 +39,7 @@ Traditional monitoring stacks often fail homelab and VPS setups in two ways: the
 |---|---|
 | **VPS & DiskStation** | Live RAM, swap, CPU load including real `ioWaitPct`, local block devices/volumes (`df -PB1 -l`), process & container controls, disk browser (`du` tree) |
 | **Universal Endpoints** | Agentless Tailscale SSH modules for **Linux, Raspberry Pi** (including temperature, `vcgencmd get_throttled`, failed `systemd` units), **macOS**, and **Windows** |
+| **Host Apps *(Docker / Compose)*** | Automatic per-host **Apps** section on VPS, DiskStation, Linux, Raspberry Pi, and macOS whenever Docker apps exist — resolves current vs. available versions via OCI registries, clickable web UI URLs (LAN & Tailscale Serve, labeled per service on multi-app Compose stacks), running/stopped filters, Portainer bind-mount Compose paths (`stack.env` + `-p <project>`), and live-streamed Compose updates |
 | **Findings Engine** | Strict, low-noise thresholds for long-running processes, `journald` size, cache directories, stale dev servers, duplicate MCP servers, swap balance, and full volumes |
 | **Proxmox VE *(optional module)*** | Batched on-demand SSH fetch (`pvesh get /cluster/resources`) — node status, storage usage, LXC/QEMU overview with confirmed start, reboot, and shutdown, plus dynamic LXC app discovery (**Docker Compose** & **Proxmox Helper Scripts**) with installed vs. available version comparison (OCI registry & GitHub releases), clickable app URLs (LAN & Tailscale Serve), and confirmed live-streamed updates |
 | **AI Accounts Hub *(optional module)*** | Unified overview & profile management for **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)**, and **Codex CLI (`codex-p`)** including 5h/7d quotas, device-auth/OAuth, active sessions, direct Herdr tab launch, hiding disabled accounts, and cached global reset forecasts & timelines (`codex-reset.com` / `claude-resets.com`) |
@@ -60,6 +61,7 @@ Traditional monitoring stacks often fail homelab and VPS setups in two ways: the
 | [`server/collect-ds.mjs`](server/collect-ds.mjs) | Single-shot SSH collector for Synology DiskStation (cgroup v1, processes, Docker, volumes) |
 | [`server/endpoints.mjs`](server/endpoints.mjs) | Universal endpoint registry (`.data/endpoints.json`) & Tailscale peer discovery |
 | [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentless SSH collectors for Linux, Raspberry Pi, macOS, and Windows |
+| [`server/docker-apps.mjs`](server/docker-apps.mjs), [`server/host-apps.mjs`](server/host-apps.mjs) | Shared OCI registry/URL/Compose discovery and per-host app detection & streamed updates for VPS, DiskStation, Linux, Raspberry Pi, and macOS |
 | [`server/findings.mjs`](server/findings.mjs) | Findings engine with strict thresholds and `journald` vacuuming |
 | [`server/proxmox.mjs`](server/proxmox.mjs), [`server/proxmox-apps.mjs`](server/proxmox-apps.mjs) | Optional Proxmox module (`pvesh` over SSH, `pct`/`qm` control, `.data/proxmox.json`) plus dynamic LXC app & version discovery and streamed updates (`pct exec`) |
 | [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN via DiskStation (Python UDP broadcast + TCP port probe) |
@@ -138,7 +140,7 @@ A ready-to-paste AI setup prompt for provisioning a new **Windows, macOS, or Lin
 - **Strict network binding:** The Express server binds exclusively to `127.0.0.1` and the Tailscale IPv4 address — never `0.0.0.0`.
 - **Server-side execution guards:** Protected system services and containers are rejected on the server, not merely disabled in the UI; the dashboard protects its own process tree.
 - **No secret leaks:** Credentials, tokens, and password hashes stay on the host with `0600` permissions (`.env`, `.data/`, `~/.config/ai-accounts/`) and are never returned to browser responses or the action log.
-- **Validated SSH parameters:** Hostnames, usernames, VMIDs (`^\d{1,7}$`), actions, app IDs, Compose file paths, and card/snippet IDs are strictly validated against allowlists/regexes server-side; app updates always re-probe live container state instead of trusting client paths.
+- **Validated SSH parameters:** Hostnames, usernames, VMIDs (`^\d{1,7}$`), endpoint IDs, actions, app IDs, Compose file/env paths, Compose project names, and card/snippet IDs are strictly validated against allowlists/regexes server-side; app updates respect read-only endpoint/Proxmox flags and always re-probe live container state instead of trusting client paths.
 - **Auth, password reset & rate limiting:** Tailscale proxy headers are only trusted over loopback (`127.0.0.1` / `::1`); login and action routes are rate-limited. Forgotten passwords can be reset over SSH via `npm run reset-password` (`node server/reset-password.mjs`), writing atomically (`0600`) while preserving `sessionSecret`.
 
 ---
@@ -160,7 +162,7 @@ node ai-accounts/tests/e2e_ui_check.mjs             # Playwright E2E against run
 These implementation details are documented in the code and verified by live measurements:
 - **`docker ps` vs. cgroup v2:** `docker ps` outputs 12-character short IDs while cgroup paths contain 64-character IDs — matching uses prefix comparison and subtracts container/bot PIDs from `/proc` totals to avoid double counting.
 - **Process parent chains:** `PPID` is parsed from `/proc/<pid>/status` instead of `/proc/<pid>/stat` because process names in parentheses may contain spaces.
-- **Synology DiskStation (DSM):** cgroup v1 (no container swap counters), `/usr/local/bin/docker`, no `sudo` in batch SSH; combining measurements into a single SSH call cuts latency under I/O load from ~25 s down to ~1–5 s.
+- **Synology DiskStation (DSM) & Portainer:** cgroup v1 (no container swap counters), `/usr/local/bin/docker`, no `sudo` in batch SSH, link-local/bridge interfaces (`169.254.*`, `hassio`, `docker*`) filtered from app URLs, Portainer `/data/compose/...` paths remapped via bind mounts to readable host paths (preserving `stack.env` and `-p <project>`), and single-shot SSH batching cuts latency under I/O load from ~25 s down to ~1–5 s.
 - **Caching:** `inflight` deduplication prevents parallel SSH storms for the same metric; expired cache entries (`stale`) are served immediately and refreshed in the background.
 
 ---

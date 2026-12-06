@@ -39,6 +39,7 @@ Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: E
 |---|---|
 | **VPS & DiskStation** | Live-RAM, Swap, CPU-Last inkl. echtem `ioWaitPct`, lokale Blockgeräte/Volumes (`df -PB1 -l`), Prozess- & Container-Verwaltung, Dateibrowser (`du`-Baum) |
 | **Universelle Endpunkte** | Agentenlose Tailscale-SSH-Module für **Linux, Raspberry Pi** (inkl. Temperatur, `vcgencmd get_throttled`, `systemd`-Status), **macOS** und **Windows** |
+| **Host-Apps *(Docker / Compose)*** | Automatische **Apps**-Sektion pro Host auf VPS, DiskStation, Linux, Raspberry Pi und macOS, sobald Docker-Apps laufen — prüft aktuelle vs. verfügbare Version per OCI-Registry, zeigt klickbare Web-URLs (LAN & Tailscale Serve, bei Multi-App-Stacks je Dienst beschriftet), Laufend-/Gestoppt-Filter, Portainer-Bind-Mount-Auflösung (`stack.env` & `-p <projekt>`) und gestreamte Compose-Updates |
 | **Befunde (Findings)** | Harte, fehlalarmarme Schwellenwerte für Dauerläufer, `journald`-Größe, Cache-Ordner, alte Dev-Server, MCP-Doppelungen, Swap-Bilanz & volle Volumes |
 | **Proxmox VE *(optionales Modul)*** | Gebündelter SSH-Abruf (`pvesh get /cluster/resources`) auf Abruf — Node-Status, Storages, LXC/QEMU-Übersicht inkl. Start, Neustart & Herunterfahren mit Bestätigung sowie dynamische App-Erkennung in LXCs (**Docker Compose** & **Proxmox Helper Scripts**) mit Versionsvergleich (aktuell vs. verfügbar per OCI-Registry & GitHub-Releases), klickbaren App-URLs (LAN & Tailscale Serve) und Live-Update-Stream |
 | **KI-Konten-Hub *(optionales Modul)*** | Einheitliche Übersicht & Profil-Verwaltung für **Antigravity (`agy-p`)**, **Claude Code (`claude-p`)** und **Codex CLI (`codex-p`)** inkl. 5h-/7d-Quotas, Device-Auth/OAuth, laufenden Sessions, direktem Herdr-Tab-Start, Ausblenden deaktivierter Konten sowie gecachten globalen Reset-Prognosen & Timelines (`codex-reset.com` / `claude-resets.com`) |
@@ -60,6 +61,7 @@ Herkömmliche Monitoring-Tools scheitern im Homelab-Alltag oft an zwei Dingen: E
 | [`server/collect-ds.mjs`](server/collect-ds.mjs) | Gebündelter SSH-Abruf für Synology DiskStation (cgroup v1, Prozesse, Docker, Volumes) |
 | [`server/endpoints.mjs`](server/endpoints.mjs) | Universelle Endpunkt-Registry (`.data/endpoints.json`) & Tailscale-Peer-Erkennung |
 | [`server/collect-remote.mjs`](server/collect-remote.mjs) | Agentenlose SSH-Collectoren für Linux, Raspberry Pi, macOS und Windows |
+| [`server/docker-apps.mjs`](server/docker-apps.mjs), [`server/host-apps.mjs`](server/host-apps.mjs) | Gemeinsame OCI-/URL-/Compose-Erkennung sowie Host-übergreifende App-Erkennung & Live-Updates für VPS, DiskStation, Linux, Raspberry Pi und macOS |
 | [`server/findings.mjs`](server/findings.mjs) | Befund-Engine mit klaren Schwellenwerten und `journald`-Kürzung |
 | [`server/proxmox.mjs`](server/proxmox.mjs), [`server/proxmox-apps.mjs`](server/proxmox-apps.mjs) | Optionales Proxmox-Modul (`pvesh` über SSH, `pct`/`qm`-Steuerung, `.data/proxmox.json`) sowie dynamische App- & Versionserkennung inkl. gestreamter Updates (`pct exec`) |
 | [`server/wol.mjs`](server/wol.mjs) | Wake-on-LAN über DiskStation (Python-UDP-Broadcast + TCP-Port-Probe) |
@@ -138,7 +140,7 @@ Für die Einrichtung auf einem neuen **Windows-, macOS- oder Linux-PC** liegt ei
 - **Strikte Netzbindung:** Der Express-Server bindet ausschließlich an `127.0.0.1` und die Tailscale-IPv4-Adresse — niemals an `0.0.0.0`.
 - **Schutz in der Ausführung:** Geschützte Systemdienste und Container werden serverseitig abgelehnt, nicht nur in der UI ausgegraut; das Dashboard schützt seine eigene Prozesskette.
 - **Keine Secret-Leaks:** Credentials, Tokens und Hashes liegen ausschließlich mit Modus `0600` auf dem Host (`.env`, `.data/`, `~/.config/ai-accounts/`) und verlassen nie das Backend Richtung Browser-Response oder Aktionsprotokoll.
-- **Sichere SSH-Parameter:** Hostnamen, Benutzer, VMIDs (`^\d{1,7}$`), Aktionen, App-IDs, Compose-Pfade und Karten-/Snippet-IDs werden serverseitig per Regex/Allowlist geprüft; App-Updates ermitteln Zielpfade ausschließlich über erneuten Live-Abruf statt aus Client-Eingaben.
+- **Sichere SSH-Parameter:** Hostnamen, Benutzer, VMIDs (`^\d{1,7}$`), Endpunkt-IDs, Aktionen, App-IDs, Compose-/Env-Pfade, Compose-Projektnamen und Karten-/Snippet-IDs werden serverseitig per Regex/Allowlist geprüft; App-Updates respektieren Schreibschutz-Flags je Host/Proxmox und ermitteln Zielpfade ausschließlich über erneuten Live-Abruf statt aus Client-Eingaben.
 - **Auth, Passwort-Reset & Rate-Limiting:** Tailscale-Proxy-Header werden nur akzeptiert, wenn die Anfrage über Loopback (`127.0.0.1` / `::1`) eintrifft; Login und Aktionen sind rate-limitiert. Ein vergessenes Passwort lässt sich per SSH über `npm run reset-password` (bzw. `node server/reset-password.mjs`) atomar mit Modus `0600` neu setzen, ohne bestehende `sessionSecret`-Sitzungen zu verwerfen.
 
 ---
@@ -160,7 +162,7 @@ node ai-accounts/tests/e2e_ui_check.mjs             # Playwright-E2E gegen laufe
 Diese technischen Details sind direkt im Code kommentiert und durch Betriebsmessungen belegt:
 - **`docker ps` vs. cgroup v2:** `docker ps` liefert 12-stellige Short-IDs, cgroup-Pfade 64-stellige — daher wird über Präfix-Abgleich gematcht und Container-/Bot-PIDs werden aus der `/proc`-Zählung herausgerechnet, um Doppelzählung zu vermeiden.
 - **Prozess-Elternkette:** `PPID` wird über `/proc/<pid>/status` statt `/proc/<pid>/stat` gelesen (Prozessnamen in Klammern können Leerzeichen enthalten).
-- **Synology DiskStation (DSM):** cgroup v1 (keine Container-Swap-Zahlen), `/usr/local/bin/docker`, kein `sudo` im Batch-SSH, gebündelter Einzelaufruf reduziert Laufzeit unter IO-Last von ~25 s auf ~1–5 s.
+- **Synology DiskStation (DSM) & Portainer:** cgroup v1 (keine Container-Swap-Zahlen), `/usr/local/bin/docker`, kein `sudo` im Batch-SSH, Link-Local-/Bridge-Netze (`169.254.*`, `hassio`, `docker*`) bei App-URLs gefiltert, Portainer-Pfade (`/data/compose/...`) per Bind-Mount auf lesbare Host-Pfade inkl. `stack.env` und `-p <projekt>` abgebildet; gebündelter Einzelaufruf reduziert Laufzeit unter IO-Last von ~25 s auf ~1–5 s.
 - **Caching:** `inflight`-Deduplizierung verhindert parallele SSH-Stürme auf derselben Messung; abgelaufene Cache-Werte (`stale`) werden sofort ausgeliefert und im Hintergrund erneuert.
 
 ---

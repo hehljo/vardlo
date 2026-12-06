@@ -415,7 +415,7 @@ export type ProxmoxStatusResponse = ProxmoxTileData & {
   guests?: ProxmoxGuest[]
 }
 
-export type ProxmoxAppService = {
+export type ManagedAppService = {
   name: string
   containerName: string
   image: string
@@ -425,13 +425,16 @@ export type ProxmoxAppService = {
   availableVersion: string
   updateAvailable: boolean
   checkError: string
+  urls?: string[]
 }
 
-export type ProxmoxApp = {
+export type ManagedApp = {
   id: string
-  vmid: number
-  guestName: string
-  guestRunning: boolean
+  hostId?: string
+  hostName?: string
+  vmid?: number
+  guestName?: string
+  guestRunning?: boolean
   name: string
   sourceType: "docker-compose" | "docker-container" | "helper-script" | "helper-self-update" | "helper-os"
   slug?: string
@@ -444,7 +447,15 @@ export type ProxmoxApp = {
   updateSupported: boolean
   updateNote: string
   checkError: string
-  services?: ProxmoxAppService[]
+  services?: ManagedAppService[]
+}
+
+export type ProxmoxAppService = ManagedAppService
+
+export type ProxmoxApp = ManagedApp & {
+  vmid: number
+  guestName: string
+  guestRunning: boolean
 }
 
 export type ProxmoxAppsResponse = {
@@ -456,17 +467,33 @@ export type ProxmoxAppsResponse = {
   apps: ProxmoxApp[]
 }
 
-export type ProxmoxAppUpdateEvent =
-  | { typ: "start"; vmid: number; appId: string }
+export type HostAppsResponse = {
+  hostId: string
+  hostName: string
+  kind?: string
+  enabled: boolean
+  lockedOff?: boolean
+  reachable: boolean
+  hasDocker?: boolean
+  error?: string
+  ts?: number
+  apps: ManagedApp[]
+}
+
+export type AppUpdateEvent =
+  | { typ: "start"; vmid?: number; hostId?: string; appId: string }
   | { typ: "info" | "log"; line: string }
   | { typ: "ping" }
 
-export type ProxmoxAppUpdateResult = {
+export type AppUpdateResult<TApp extends ManagedApp = ManagedApp> = {
   ok: boolean
   reason?: string
-  app?: ProxmoxApp
+  app?: TApp
   previousVersion?: string
 }
+
+export type ProxmoxAppUpdateEvent = AppUpdateEvent
+export type ProxmoxAppUpdateResult = AppUpdateResult<ProxmoxApp>
 
 export type Tile = {
   id?: string
@@ -922,6 +949,18 @@ export const api = {
     readNdjsonStream<ProxmoxAppUpdateEvent, ProxmoxAppUpdateResult>(
       "/api/proxmox/apps/update",
       { vmid, appId, stream: true },
+      onEvent
+    ),
+  hostApps: (host: string, force = false) =>
+    req<HostAppsResponse>(`/api/hosts/${encodeURIComponent(host)}/apps${force ? "?force=1" : ""}`),
+  hostAppUpdateStream: (
+    host: string,
+    appId: string,
+    onEvent: (ev: AppUpdateEvent) => void
+  ) =>
+    readNdjsonStream<AppUpdateEvent, AppUpdateResult>(
+      `/api/hosts/${encodeURIComponent(host)}/apps/update`,
+      { appId, stream: true },
       onEvent
     ),
   snippets: () => req<{ snippets: Snippet[] }>("/api/snippets"),

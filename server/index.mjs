@@ -35,6 +35,7 @@ import { CODEX_RESET_SOURCE, getCodexResetStatus } from "./codex-reset.mjs"
 import { CLAUDE_RESET_SOURCE, getClaudeResetStatus } from "./claude-reset.mjs"
 import * as proxmox from "./proxmox.mjs"
 import * as proxmoxApps from "./proxmox-apps.mjs"
+import * as hostApps from "./host-apps.mjs"
 import * as endpointsStore from "./endpoints.mjs"
 import * as layoutStore from "./layout.mjs"
 import * as snippetsStore from "./snippets.mjs"
@@ -448,7 +449,10 @@ app.get("/api/hosts/:id", requireAuth, async (req, res) => {
     if (!ep) return res.status(404).json({ error: "Endpunkt nicht gefunden" })
     if (!ep.enabled) return res.status(400).json({ error: `${ep.name} ist deaktiviert` })
     const force = req.query.force === "1" || req.query.force === "true"
-    if (force) cache.delete(`host:${ep.id}`)
+    if (force) {
+      cache.delete(`host:${ep.id}`)
+      hostApps.invalidateHostAppsCache(ep.id)
+    }
     const snap = await snapshotForEndpoint(ep)
     if (ep.id === "vps") {
       if (force) cache.delete("findings")
@@ -458,6 +462,18 @@ app.get("/api/hosts/:id", requireAuth, async (req, res) => {
     res.json(snap)
   } catch (e) {
     res.status(500).json({ error: String(e.message).slice(0, 200) })
+  }
+})
+
+app.get("/api/hosts/:id/apps", requireAuth, async (req, res) => {
+  try {
+    const ep = await endpointsStore.getEndpoint(req.params.id)
+    if (!ep) return res.status(404).json({ error: "Endpunkt nicht gefunden" })
+    if (!ep.enabled) return res.status(400).json({ error: `${ep.name} ist deaktiviert` })
+    const force = req.query.force === "1" || req.query.force === "true"
+    res.json(await hostApps.discoverHostApps(ep.id, { force }))
+  } catch (e) {
+    res.status(500).json({ error: String(e.message).slice(-200) })
   }
 })
 
@@ -741,9 +757,14 @@ app.post("/api/act", requireAuth, actionLimiter, async (req, res) => {
     }))
   )
 
-  for (const r of results) cache.delete(`host:${r.host}`)
+  for (const r of results) {
+    cache.delete(`host:${r.host}`)
+    hostApps.invalidateHostAppsCache(r.host)
+  }
   cache.delete("host:vps")
   cache.delete("host:ds")
+  hostApps.invalidateHostAppsCache("vps")
+  hostApps.invalidateHostAppsCache("ds")
   // Die Befunde MUESSEN mit verworfen werden. Sonst steht ein gerade
   // beendeter Dauerlaeufer noch zwei Minuten als offener Hinweis da —
   // und ein Hinweis, der nach der Erledigung stehenbleibt, wird bald
@@ -1104,15 +1125,21 @@ app.get("/api/proxmox/apps", requireAuth, async (req, res) => {
   }
 })
 
-app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res) => {
-  const { vmid, appId, stream } = req.body || {}
-  console.log(`[PROXMOX-UPDATE] request vmid=${vmid} appId=${appId} stream=${Boolean(stream)}`)
+async function streamAppUpdate(req, res, {
+  logTag,
+  validate,
+  runUpdate,
+  startPayload,
+  onSuccessCacheClear,
+  journalMeta,
+}) {
+  const { stream } = req.body || {}
   let checked
   try {
-    checked = proxmoxApps.validateProxmoxAppActionInput({ vmid, appId })
+    checked = validate()
   } catch (e) {
     const msg = String(e.message).slice(-200)
-    console.error(`[PROXMOX-UPDATE] invalid input: ${msg}`)
+    console.error(`[${logTag}] invalid input: ${msg}`)
     return res.status(400).json({ error: msg })
   }
 
@@ -1130,28 +1157,27 @@ app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res
         res.write(JSON.stringify(o) + "\n")
       }
     }
-    send({ typ: "start", vmid: checked.vmid, appId: checked.appId })
+    send({ typ: "start", ...startPayload(checked) })
     heartbeat = setInterval(() => send({ typ: "ping" }), 5000)
   }
 
   try {
-    const r = await proxmoxApps.runProxmoxAppUpdate(checked, (ev) => {
+    const r = await runUpdate(checked, (ev) => {
       send?.(ev)
     })
-    console.log(`[PROXMOX-UPDATE] done vmid=${checked.vmid} appId=${checked.appId} ok=${Boolean(r.ok)} reason=${r.reason || ""}`)
-    cache.delete("proxmox")
-    const appName = r.app?.name || checked.appId
-    const guestLabel = r.app?.guestName ? `${r.app.guestName} (${checked.vmid})` : `CT ${checked.vmid}`
+    console.log(`[${logTag}] done appId=${checked.appId} ok=${Boolean(r.ok)} reason=${r.reason || ""}`)
+    onSuccessCacheClear?.(checked, r)
     const verNote = r.ok && r.previousVersion && r.app?.currentVersion && r.previousVersion !== r.app.currentVersion
       ? `${r.previousVersion} → ${r.app.currentVersion}`
       : undefined
+    const meta = journalMeta(checked, r)
     await journalAdd([{
       zeit: new Date().toISOString(),
       wer: req.tsUser || req.session?.user || DEFAULT_USER,
-      was: `${appName} · ${guestLabel}`,
-      host: "Proxmox",
+      was: meta.was,
+      host: meta.host,
       art: "App aktualisiert",
-      ref: checked.vmid,
+      ref: meta.ref,
       ok: Boolean(r.ok),
       grund: r.ok ? "" : String(r.reason || "").slice(-200),
       hinweis: verNote,
@@ -1171,14 +1197,15 @@ app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res
     return res.json({ ok: true, app: r.app, previousVersion: r.previousVersion || "" })
   } catch (e) {
     const msg = String(e?.message || "Update fehlgeschlagen").slice(-200)
-    console.error(`[PROXMOX-UPDATE] error vmid=${checked.vmid} appId=${checked.appId}: ${msg}`)
+    console.error(`[${logTag}] error appId=${checked.appId}: ${msg}`)
+    const meta = journalMeta(checked, null)
     await journalAdd([{
       zeit: new Date().toISOString(),
       wer: req.tsUser || req.session?.user || DEFAULT_USER,
-      was: `${checked.appId} (CT ${checked.vmid})`,
-      host: "Proxmox",
+      was: meta.errorWas || meta.was,
+      host: meta.host,
       art: "App aktualisiert",
-      ref: checked.vmid,
+      ref: meta.ref,
       ok: false,
       grund: msg,
     }])
@@ -1190,6 +1217,49 @@ app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res
   } finally {
     if (heartbeat) clearInterval(heartbeat)
   }
+}
+
+app.post("/api/hosts/:id/apps/update", requireAuth, actionLimiter, async (req, res) => {
+  const { appId, stream } = req.body || {}
+  console.log(`[HOST-APP-UPDATE] request hostId=${req.params.id} appId=${appId} stream=${Boolean(stream)}`)
+  return streamAppUpdate(req, res, {
+    logTag: "HOST-APP-UPDATE",
+    validate: () => hostApps.validateHostAppActionInput({ hostId: req.params.id, appId }),
+    runUpdate: (checked, onLog) => hostApps.runHostAppUpdate(checked, onLog),
+    startPayload: (checked) => ({ hostId: checked.hostId, appId: checked.appId }),
+    onSuccessCacheClear: (checked) => {
+      cache.delete(`host:${checked.hostId}`)
+      if (checked.hostId === "vps") cache.delete("findings")
+    },
+    journalMeta: (checked, r) => ({
+      was: r?.app?.name || checked.appId,
+      errorWas: checked.appId,
+      host: r?.hostName || checked.hostId,
+      ref: checked.appId,
+    }),
+  })
+})
+
+app.post("/api/proxmox/apps/update", requireAuth, actionLimiter, async (req, res) => {
+  const { vmid, appId, stream } = req.body || {}
+  console.log(`[PROXMOX-UPDATE] request vmid=${vmid} appId=${appId} stream=${Boolean(stream)}`)
+  return streamAppUpdate(req, res, {
+    logTag: "PROXMOX-UPDATE",
+    validate: () => proxmoxApps.validateProxmoxAppActionInput({ vmid, appId }),
+    runUpdate: (checked, onLog) => proxmoxApps.runProxmoxAppUpdate(checked, onLog),
+    startPayload: (checked) => ({ vmid: checked.vmid, appId: checked.appId }),
+    onSuccessCacheClear: () => cache.delete("proxmox"),
+    journalMeta: (checked, r) => {
+      const appName = r?.app?.name || checked.appId
+      const guestLabel = r?.app?.guestName ? `${r.app.guestName} (${checked.vmid})` : `CT ${checked.vmid}`
+      return {
+        was: `${appName} · ${guestLabel}`,
+        errorWas: `${checked.appId} (CT ${checked.vmid})`,
+        host: "Proxmox",
+        ref: checked.vmid,
+      }
+    },
+  })
 })
 
 app.get("/api/ai/status", requireAuth, async (req, res) => {

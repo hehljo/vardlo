@@ -4,6 +4,7 @@ import {
   type AddonState, type Tile, type Target, type ActResult, type Mem, type Volume, type Finding, type JournalEntry,
   type WolTarget, type ProxmoxTileData, type DashboardLayout, type TileId, type EndpointConfig, type EndpointKind,
   type RemoteMeta,
+  type HostAppsResponse,
 } from "@/lib/api"
 import { translate, useI18n, type LocalePreference, type TranslationKey } from "@/i18n/core"
 import { cn, copyToClipboard } from "@/lib/utils"
@@ -16,6 +17,7 @@ import { AddonSettingsDialog, AiAccountsTile, AiAccountsView } from "@/component
 import { HelpDialog } from "@/components/HelpDialog"
 import { SnippetsDialog } from "@/components/SnippetsDialog"
 import { ProxmoxSettingsDialog, ProxmoxTile, ProxmoxView } from "@/components/ProxmoxPanel"
+import { HostAppsSection } from "@/components/AppsPanel"
 import { EndpointSettingsDialog } from "@/components/EndpointsPanel"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -1533,6 +1535,8 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [finds, setFinds] = useState<Finding[]>([])
   const [maintainMsg, setMaintainMsg] = useState("")
+  const [appsData, setAppsData] = useState<HostAppsResponse | null>(null)
+  const [appsBusy, setAppsBusy] = useState(false)
   const [fortschritt, setFortschritt] = useState<{
     fertig: number; gesamt: number; aktuell: string; ok: number; fehl: number; nachmessen: boolean
   } | null>(null)
@@ -1552,6 +1556,21 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
 
   const key = (target: Target) => `${target.host}:${target.kind}:${target.ref}`
 
+  const loadApps = useCallback(async (force = false) => {
+    if (endpoint?.kind === "windows") {
+      setAppsData(null)
+      return
+    }
+    setAppsBusy(true)
+    try {
+      setAppsData(await api.hostApps(host, force))
+    } catch {
+      // App-Erkennung ist optional — Host-Detail bleibt nutzbar
+    } finally {
+      setAppsBusy(false)
+    }
+  }, [host, endpoint?.kind])
+
   const load = useCallback(async (force = false) => {
     setBusy(true); setErr("")
     try {
@@ -1564,7 +1583,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
       setFailedUnits(d.failedUnits || [])
       if (d.reachable === false) {
         setErr(d.error || t("common.unreachableLower"))
-        setMem(null); setVolumes([]); setGroups(null); setUnassigned(null); setFinds([]); setCands([])
+        setMem(null); setVolumes([]); setGroups(null); setUnassigned(null); setFinds([]); setCands([]); setAppsData(null)
         return
       }
 
@@ -1629,7 +1648,10 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
     } finally { setBusy(false) }
   }, [host, groupLabel, intlLocale, t])
 
-  useEffect(() => { load() }, [load, endpointEpoch])
+  useEffect(() => {
+    void load()
+    void loadApps()
+  }, [load, loadApps, endpointEpoch])
 
   const sections = Object.entries(
     (cands ?? []).reduce<Record<string, Candidate[]>>((acc, c) => {
@@ -1695,7 +1717,7 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
               <Folder /> {t("host.files")}
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy} aria-label={t("overview.refresh")}>
+          <Button variant="ghost" size="sm" onClick={() => { void load(true); void loadApps(true) }} disabled={busy} aria-label={t("overview.refresh")}>
             <RefreshCw className={cn(busy && "animate-spin")} />
           </Button>
         </div>
@@ -1779,6 +1801,19 @@ function HostDetail({ host, endpoint, endpointEpoch, onEndpointsChanged, onDelet
           ))}
         </CollapsibleCard>
       )}
+
+      <HostAppsSection
+        host={host}
+        hostName={title}
+        allowActions={allowActions}
+        appsData={appsData}
+        appsBusy={appsBusy}
+        onRefresh={() => void loadApps(true)}
+        onUpdated={() => {
+          void loadApps(true)
+          void load(true)
+        }}
+      />
 
       {groups && (
         <CollapsibleCard

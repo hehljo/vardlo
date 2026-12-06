@@ -14,6 +14,7 @@ import { useI18n } from "@/i18n/core"
 import { cn } from "@/lib/utils"
 import { BRAND } from "@/lib/brand"
 import { CollapsibleCard } from "@/components/CollapsibleCard"
+import { AppRow, AppUpdateDialog } from "@/components/AppsPanel"
 import { Meter } from "@/components/Meter"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -25,11 +26,9 @@ import {
   AlertTriangle,
   Boxes,
   Check,
-  ChevronDown,
   ChevronRight,
   Cpu,
   Download,
-  ExternalLink,
   HardDrive,
   Loader2,
   Package,
@@ -125,252 +124,6 @@ export function ProxmoxTile({
         )}
       </CardContent>
     </Card>
-  )
-}
-
-function appSourceKey(
-  sourceType: ProxmoxApp["sourceType"]
-): "proxmox.appSourceCompose" | "proxmox.appSourceDocker" | "proxmox.appSourceOs" | "proxmox.appSourceHelper" {
-  switch (sourceType) {
-    case "docker-compose":
-      return "proxmox.appSourceCompose"
-    case "docker-container":
-      return "proxmox.appSourceDocker"
-    case "helper-os":
-      return "proxmox.appSourceOs"
-    default:
-      return "proxmox.appSourceHelper"
-  }
-}
-
-function ProxmoxAppRow({
-  app,
-  allowActions,
-  onUpdateClick,
-}: {
-  app: ProxmoxApp
-  allowActions: boolean
-  onUpdateClick: (app: ProxmoxApp) => void
-}) {
-  const { t } = useI18n()
-  const [servicesOpen, setServicesOpen] = useState(false)
-  const hasServices = (app.services?.length ?? 0) > 1
-  const currentLabel = app.currentVersion || t("proxmox.appUnknownVersion")
-  const availLabel = app.availableVersion || (app.updateAvailable ? t("proxmox.appUpdateReady") : currentLabel)
-
-  return (
-    <div className="rounded-md border border-border/70 bg-muted/25 p-2.5 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-medium">{app.name}</span>
-            <Badge variant="outline" className="text-[11px]">
-              {t(appSourceKey(app.sourceType))}
-            </Badge>
-            {app.updateAvailable ? (
-              <Badge variant="warn" className="text-[11px]">
-                {t("proxmox.appUpdateReady")}
-              </Badge>
-            ) : app.currentVersion && app.updateSupported && !app.checkError ? (
-              <Badge variant="ok" className="text-[11px]">
-                {t("proxmox.appUpToDate")}
-              </Badge>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-            <span>
-              {t("proxmox.appCurrent")}: <span className="font-mono text-foreground">{currentLabel}</span>
-            </span>
-            {app.availableVersion && (
-              <span>
-                {t("proxmox.appAvailable")}:{" "}
-                <span className={cn("font-mono", app.updateAvailable ? "font-semibold text-warning" : "text-foreground")}>
-                  {availLabel}
-                </span>
-              </span>
-            )}
-            {app.updateNote && <span>{app.updateNote}</span>}
-            {!app.updateNote && app.checkError && <span className="text-warning">{app.checkError}</span>}
-          </div>
-
-          {(app.urls?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {app.urls!
-                .filter((u) => /^https?:\/\//i.test(u))
-                .map((url) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={t("proxmox.appOpenUrl", { name: app.name, url })}
-                    className="inline-flex max-w-full items-center gap-1 rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-primary transition-colors hover:bg-accent"
-                  >
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{url}</span>
-                  </a>
-                ))}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {hasServices && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 px-2 text-xs"
-              onClick={() => setServicesOpen((v) => !v)}
-            >
-              {t("proxmox.appServicesBtn", { count: app.services!.length })}
-              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", servicesOpen && "rotate-180")} />
-            </Button>
-          )}
-          {allowActions && app.updateSupported && (
-            <Button
-              type="button"
-              size="sm"
-              variant={app.updateAvailable ? "default" : "outline"}
-              onClick={() => onUpdateClick(app)}
-            >
-              {app.updateAvailable ? <Download /> : <RefreshCw />}
-              {app.updateAvailable && app.availableVersion
-                ? t("proxmox.appUpdateToBtn", { version: app.availableVersion })
-                : t("proxmox.appUpdateBtn")}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {hasServices && servicesOpen && (
-        <div className="grid gap-1 border-t border-border/50 pt-2 text-xs">
-          {app.services!.map((svc) => (
-            <div key={svc.containerName} className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-              <span className="truncate font-mono text-[11px] text-foreground">{svc.name}</span>
-              <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                <span>{svc.currentVersion || "—"}</span>
-                {svc.updateAvailable && svc.availableVersion && (
-                  <span className="font-semibold text-warning">→ {svc.availableVersion}</span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function ProxmoxAppUpdateDialog({
-  app,
-  onClose,
-}: {
-  app: ProxmoxApp
-  onClose: (didUpdate: boolean) => void
-}) {
-  const { t } = useI18n()
-  const [phase, setPhase] = useState<"confirm" | "running" | "done">("confirm")
-  const [logs, setLogs] = useState<string[]>([])
-  const [result, setResult] = useState<{ ok: boolean; reason?: string; app?: ProxmoxApp } | null>(null)
-
-  const startUpdate = async () => {
-    setPhase("running")
-    setLogs([])
-    setResult(null)
-    try {
-      const res = await api.proxmoxAppUpdateStream(app.vmid, app.id, (ev) => {
-        if (ev.typ === "info" || ev.typ === "log") {
-          setLogs((prev) => [...prev.slice(-199), ev.line])
-        }
-      })
-      setResult({ ok: res.ok, reason: res.reason, app: res.app })
-    } catch (e) {
-      setResult({ ok: false, reason: e instanceof Error ? e.message : t("proxmox.appUpdateFailed") })
-    } finally {
-      setPhase("done")
-    }
-  }
-
-  const busy = phase === "running"
-  const canConfirmVersions = Boolean(app.currentVersion && app.availableVersion && app.currentVersion !== app.availableVersion)
-
-  return (
-    <Dialog open onOpenChange={() => !busy && onClose(Boolean(result?.ok))}>
-      <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t("proxmox.appConfirmTitle", { name: app.name })}</DialogTitle>
-          <DialogDescription>
-            {canConfirmVersions
-              ? t("proxmox.appConfirmDesc", {
-                  guest: app.guestName,
-                  vmid: app.vmid,
-                  current: app.currentVersion,
-                  available: app.availableVersion,
-                })
-              : t("proxmox.appConfirmDescGeneric", {
-                  name: app.name,
-                  guest: app.guestName,
-                  vmid: app.vmid,
-                })}
-          </DialogDescription>
-        </DialogHeader>
-
-        {phase !== "confirm" && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium">
-              {busy ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                  <span>{t("proxmox.appUpdating")}</span>
-                </>
-              ) : result?.ok ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-success" />
-                  <span className="text-success">
-                    {t("proxmox.appUpdateDone")}
-                    {result.app?.currentVersion ? ` (${result.app.currentVersion})` : ""}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle className="h-3.5 w-3.5 text-error" />
-                  <span className="text-error">{result?.reason || t("proxmox.appUpdateFailed")}</span>
-                </>
-              )}
-            </div>
-
-            {logs.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-muted-foreground">{t("proxmox.appLogOutput")}</div>
-                <pre className="max-h-60 overflow-y-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
-                  {logs.join("\n")}
-                </pre>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          {phase === "confirm" ? (
-            <>
-              <Button variant="outline" onClick={() => onClose(false)}>
-                {t("common.cancel")}
-              </Button>
-              <Button onClick={startUpdate}>
-                <Download /> {t("common.confirm")}
-              </Button>
-            </>
-          ) : (
-            <Button variant={result?.ok ? "default" : "outline"} disabled={busy} onClick={() => onClose(Boolean(result?.ok))}>
-              {busy && <Loader2 className="animate-spin" />}
-              {t("proxmox.appClose")}
-            </Button>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -713,11 +466,11 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
                     {guestApps.length > 0 ? (
                       <div className="space-y-1.5">
                         {guestApps.map((app) => (
-                          <ProxmoxAppRow
+                          <AppRow
                             key={app.id}
                             app={app}
                             allowActions={data.allowActions !== false}
-                            onUpdateClick={setPendingAppUpdate}
+                            onUpdateClick={(a) => setPendingAppUpdate(a as ProxmoxApp)}
                           />
                         ))}
                       </div>
@@ -796,8 +549,10 @@ export function ProxmoxView({ onAddonChange }: { onAddonChange: (patch: Partial<
       )}
 
       {pendingAppUpdate && (
-        <ProxmoxAppUpdateDialog
+        <AppUpdateDialog
           app={pendingAppUpdate}
+          targetLabel={`${pendingAppUpdate.guestName} (CT ${pendingAppUpdate.vmid})`}
+          onRunUpdate={(onEvent) => api.proxmoxAppUpdateStream(pendingAppUpdate.vmid, pendingAppUpdate.id, onEvent)}
           onClose={(didUpdate) => {
             const name = pendingAppUpdate.name
             setPendingAppUpdate(null)
